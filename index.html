@@ -7605,12 +7605,12 @@ const FTg = (function(){
     msgs.forEach(m=>{
       if(m.photo && m.photo.length){
         const best = m.photo.slice().sort((a, b)=> (b.file_size || b.width * b.height || 0) - (a.file_size || a.width * a.height || 0))[0];
-        photos.push({ id:best.file_id, size:best.file_size || 0 });
+        photos.push({ id:best.file_id, size:best.file_size || 0, msg:m.message_id || 0 });
       }
       const vd = m.video || m.animation || m.video_note;
       if(vd) videos.push({ id:vd.file_id, size:vd.file_size || 0, mime:vd.mime_type || 'video/mp4', thumb:(vd.thumbnail || vd.thumb || {}).file_id || '', msg:m.message_id || 0 });
       if(m.document && m.document.mime_type){
-        if(/^image\//.test(m.document.mime_type)) photos.push({ id:m.document.file_id, size:m.document.file_size || 0 });
+        if(/^image\//.test(m.document.mime_type)) photos.push({ id:m.document.file_id, size:m.document.file_size || 0, msg:m.message_id || 0 });
         else if(/^video\//.test(m.document.mime_type)) videos.push({ id:m.document.file_id, size:m.document.file_size || 0, mime:m.document.mime_type, msg:m.message_id || 0 });
       }
     });
@@ -24591,9 +24591,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const bits = [];
       if(mi.hosted) bits.push(mi.hosted + ' video' + (mi.hosted > 1 ? 's' : '') + ' copied to Catbox');
       if(mi.github) bits.push(mi.github + ' video' + (mi.github > 1 ? 's' : '') + ' copied to your GitHub data repository — the site plays it from there');
-      if(mi.ghLater) bits.push(mi.ghLater + ' big video' + (mi.ghLater > 1 ? 's are' : ' is') + ' being copied by a GitHub job — it plays on the site in a few minutes (a message appears here when it is ready)');
+      if(mi.ghLater) bits.push(mi.ghLater + ' photo/video file' + (mi.ghLater > 1 ? 's are' : ' is') + ' being copied by a GitHub job — they show on the site in a few minutes (a message appears here when they are ready)');
       if(mi.ghErr) bits.push('GitHub copy of the video failed (' + edEsc(mi.ghErr) + ') — kept Telegram\'s own link, which may expire');
-      if(mi.noVideoFile) bits.push('tip: Telegram shows no video file for this post on the web; forward the post itself (not its link) to your bot and videos up to 20 MB come through');
+      if(mi.noVideoFile) bits.push('tip: Telegram shows no video file for this post on the web; forward the post itself (not its link) to your bot — a GitHub job then copies the video at any size');
       if(mi.hostedImg) bits.push(mi.hostedImg + ' image' + (mi.hostedImg > 1 ? 's' : '') + ' copied to Catbox — the site uses the Catbox link');
       if(mi.imgHostErr) bits.push('Catbox image copy failed (' + edEsc(mi.imgHostErr) + ') — used the usual handling (small embedded copy or the original link)');
       if(mi.hostErr) bits.push('Catbox copy failed (' + edEsc(mi.hostErr) + ') — kept Telegram\'s own link, which may expire');
@@ -25033,12 +25033,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       n++;
       try {
         const r = await fetch(url + '?t=' + Date.now(), { method:'HEAD', cache:'no-store' });
-        if(r.ok){ toast('Big Telegram video is ready on GitHub ✓'); return; }
+        if(r.ok){ toast('Telegram media is ready on GitHub ✓'); return; }
       } catch(e){}
       try {
         const run = await FPub.lastRun('tg-video.yml');
         if(run && run.status === 'completed' && run.conclusion !== 'success' && Date.parse(run.created) >= t0 - 60000){
-          toast('The GitHub job for the big video failed — open it on GitHub to see why: ' + run.url, 12000); return;
+          toast('The GitHub job copying the Telegram media failed — open it on GitHub to see why: ' + run.url, 12000); return;
         }
       } catch(e){}
       if(n < 40) setTimeout(tick, 30000);
@@ -25177,6 +25177,33 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
 
     const mi = { added:0, saved:0, failed:0, videos:0, embedCard:false };
     const errs = [];
+    /* Telegram does not let a browser download its files (no CORS on api.telegram.org/file), so the photos and videos
+       are copied by a GitHub Actions job of the data repository (tg-video.yml, MTProto, any size up to 2 GB).
+       The event gets the future links now; the files appear on GitHub a few minutes later. */
+    let serverDone = false, bigVideo = false;
+    const single = !d.group && /^tg-(\d+)-/.test(d.id) ? +d.id.split('-')[1] : 0;
+    const pubOk = !d.forwarded || d.link || FHost.privateOk();
+    if((d.photos.length || d.videos.length) && FPub.hasToken() && pubOk){
+      const base = 'media/tg/' + String(d.id).replace(/[^A-Za-z0-9_-]/g, '');
+      const items = [];
+      d.photos.forEach((p, i)=>{ const mid = p.msg || single; if(mid) items.push({ mid, path: base + '-p' + (i + 1) + '.jpg' }); });
+      d.videos.forEach((v, i)=>{ const mid = v.msg || single; if(mid) items.push({ mid, path: base + '-' + (i + 1) + '.mp4' }); });
+      if(items.length){
+        try {
+          edLinkStatus('Starting the GitHub job that copies the media…', 'busy');
+          await FPub.dispatch('tg-video.yml', { items: items.map(x=> x.mid + ':' + x.path).join(';') });
+          items.forEach(x=>{ edMedia.push(FPub.rawUrl(x.path)); mi.added++; if(/\.mp4$/.test(x.path)) mi.videos++; });
+          mi.ghLater = items.length;
+          edTgWatch(items[0].path, Date.now());
+          serverDone = true;
+        } catch(e){ res.notes.push('Could not start the GitHub job for the media (' + ((e && e.message) || 'error') + ').'); }
+      }
+    } else if((d.photos.length || d.videos.length) && !FPub.hasToken()){
+      res.notes.push('Add your GitHub token in PUBLISH: Telegram does not let the browser download photos and videos, a GitHub job copies them.');
+    } else if((d.photos.length || d.videos.length) && !pubOk){
+      res.notes.push('This post comes from a private channel, so its media was not copied (it would become a public link). Tick the private-channel option in "video & photo hosting" if you want that.');
+    }
+    if(!serverDone){
     let photoHostDown = false, photoPrivNote = false;
     for(let i = 0; i < d.photos.length; i++){
       edLinkStatus('Downloading photo ' + (i + 1) + '/' + d.photos.length + '…', 'busy');
@@ -25204,7 +25231,6 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         else { edMedia.push(await edShrinkImage(new File([blob], 'telegram.jpg', { type:blob.type || 'image/jpeg' }), 1280, 0.78)); mi.added++; mi.saved++; }
       } catch(e){ mi.failed++; errs.push((e && e.message) || 'failed'); }
     }
-    let bigVideo = false;
     for(let i = 0; i < d.videos.length; i++){
       const v = d.videos[i];
       /* Catbox açıksa: videoyu botla indir, Catbox'a yükle, sitede o bağlantıyı kullan */
@@ -25261,6 +25287,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         edMedia.push(await edFileToUrl(blob));
         mi.added++; mi.videos++;
       } catch(e){ mi.failed++; errs.push((e && e.message) || 'failed'); }
+    }
     }
     if(errs.length) res.notes.push('Media download problem: ' + errs[0]);
 
@@ -27744,7 +27771,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261127-0715';
+  var BUILD = '20261130-0240';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
