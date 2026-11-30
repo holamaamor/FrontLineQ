@@ -3658,6 +3658,7 @@
   .ed-link-note{ color:#d9c98a; }
   .ed-link-txt{ margin-top:6px; }
   .ed-link-txt summary{ cursor:pointer;color:#7d8a94; }
+  .ed-link-dup{ display:block;margin:4px 0;padding:6px 8px;border:1px solid #e0533f;background:rgba(224,83,63,.12);color:#ff8a78;font-weight:600; }
   .ed-link-text{ white-space:pre-wrap;max-height:150px;overflow:auto;margin:5px 0;padding:6px;background:#0b0f14;border:1px solid #1e262c;color:#c8d0d6; }
   .ed-link-set{ margin-top:8px;font-size:8.5px;color:#7d8a94; }
   .ed-link-set summary{ cursor:pointer; }
@@ -23993,6 +23994,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(edEditIndex !== null){
       const old = live[edEditIndex];
       if(old && old._ts) rec._ts = old._ts;
+      if(old && old._add) rec._add = old._add;
       /* AMBIMPORT-v1: the form has one unit and one source field — don't drop what it cannot show */
       if(old && s.store === 'ambargo'){
         const cu = (old.coUnits || []).filter(u=> u && u !== rec.unit);
@@ -24006,8 +24008,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     } else if(s.store === 'losses'){
       const t = live.find(x=> x.label === rec.label);
       if(t) Object.assign(t, rec); else live.push(rec);
-    } else if(s.store === 'desk'){ live.unshift(rec); }
-    else { live.push(rec); }
+    } else if(s.store === 'desk'){ rec._add = Date.now(); live.unshift(rec); }
+    else { rec._add = Date.now(); live.push(rec); }
 
     FL_USER[s.store] = live.slice();
     flSaveUser();
@@ -24581,11 +24583,57 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     return out;
   }
 
+  /* DUP-v1: is this post (or its video) already in a record? Compared by post id, not by the whole URL text */
+  function edUrlKey(u){
+    u = String(u || '').trim(); if(!/^https?:\/\//i.test(u)) return '';
+    let m;
+    if((m = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter|fxtwitter|vxtwitter|fixupx|fixvx)\.com\/[^\/?#]+\/status(?:es)?\/(\d+)/i.exec(u))) return 'x:' + m[1];
+    if((m = /^https?:\/\/(?:www\.)?(?:t|telegram)\.me\/(?:s\/)?([A-Za-z0-9_]+)\/(\d+)/i.exec(u))) return 't:' + m[1].toLowerCase() + '/' + m[2];
+    if((m = /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i.exec(u))) return 'y:' + m[1];
+    if((m = /^https?:\/\/video\.twimg\.com\/(?:amplify_video|ext_tw_video|tweet_video)\/(\d+)/i.exec(u))) return 'xv:' + m[1];
+    if((m = /^https?:\/\/pbs\.twimg\.com\/(?:media|amplify_video_thumb|ext_tw_video_thumb)\/([A-Za-z0-9_-]+)/i.exec(u))) return 'xm:' + m[1];
+    if(/telesco\.pe|cdn-?telegram|telegram-cdn/i.test(u)) return '';      /* expiring CDN links say nothing */
+    try { const x = new URL(u); return 'w:' + x.hostname.replace(/^(www|m|mobile)\./i, '').toLowerCase() + x.pathname.replace(/\/+$/, ''); } catch(e){ return ''; }
+  }
+  function edDupFind(res){
+    const want = new Map();
+    const add = (u, what)=>{ const k = edUrlKey(u); if(k && !want.has(k)) want.set(k, what); };
+    add(res.canonical, 'post'); add(res.url, 'post'); add(res.tgMain, 'post');
+    (res.tgLinks || []).forEach(u=> add(u, 'Telegram post'));
+    (res.media || []).forEach(m=> m && m.kind === 'video' && add(m.url, 'video'));
+    if(!want.size) return [];
+    const out = [], LAB = { events:'FRONTLINES', desk:'DESK', ambargo:'AMBARGO' };
+    Object.keys(LAB).forEach(tab=>{
+      const s = ED_SCHEMA[tab]; if(!s) return;
+      let arr = []; try { arr = s.target() || []; } catch(e){}
+      arr.forEach((rec, i)=>{
+        if(tab === edTab && i === edEditIndex) return;          /* the record being edited */
+        let txt = ''; try { txt = JSON.stringify(rec); } catch(e){ return; }
+        const urls = txt.match(/https?:\/\/[^"\s\\]+/g) || [];
+        for(const u of urls){
+          const k = edUrlKey(u);
+          if(k && want.has(k)){
+            const t = String(s.title(rec) || '(untitled)');
+            if(!out.some(o=> o.tab === LAB[tab] && o.title === t && o.date === (rec.date || ''))) out.push({ tab:LAB[tab], title:t, date:rec.date || '', what:want.get(k) });
+            break;
+          }
+        }
+      });
+    });
+    return out;
+  }
   function edLinkReport(res, filled, mi){
     const lab = { x:'X post', telegram:'Telegram post', youtube:'YouTube video', web:'web page', media:'media file' }[res.platform] || 'link';
     const who = (res.author && (res.author.handle || res.author.name)) || '';
     let h = (res.partial ? '⚠ ' : '✓ ') + lab + (who ? ' · ' + edEsc(who) : '') + (res.date ? ' · ' + edEsc(FLink.isoLocal(res.date)) : '');
     const lines = [h];
+    let dups = []; try { dups = edDupFind(res); } catch(e){}
+    if(dups.length){
+      lines.push('<span class="ed-link-dup">⚠ ALREADY ON THE SITE — the same ' + edEsc(dups[0].what) + ' is in '
+        + dups.slice(0, 3).map(x=> edEsc(x.tab) + ': “' + edEsc(x.title.slice(0, 70)) + '”' + (x.date ? ' (' + edEsc(flDateUS ? flDateUS(x.date) : x.date) + ')' : '')).join('; ')
+        + (dups.length > 3 ? ' and ' + (dups.length - 3) + ' more' : '') + '. Check before you publish.</span>');
+      try { toast('⚠ This source is already on the site (' + dups[0].tab + ')'); } catch(e){}
+    }
     lines.push(filled.length ? 'Filled: ' + edEsc(filled.join(', ')) : 'Nothing new to fill — the fields already had values.');
     if(mi){
       const bits = [];
@@ -25347,8 +25395,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const all = s.target();
     const host = document.getElementById('ed-list');
     const q = (edQuery||'').toLocaleLowerCase('tr');
+    /* newest added on top: by the time it was added (_add), then by position (desk inserts at the top, the others at the end) */
     const rows = all.map((d,i)=>({d,i}))
-      .filter(({d})=> !q || (s.title(d)+' '+s.meta(d)).toLocaleLowerCase('tr').includes(q));
+      .filter(({d})=> !q || (s.title(d)+' '+s.meta(d)).toLocaleLowerCase('tr').includes(q))
+      .sort((a, b)=> ((+b.d._add || 0) - (+a.d._add || 0)) || (s.store === 'desk' ? a.i - b.i : b.i - a.i));
 
     host.innerHTML = `
       <div class="ed-row" style="margin-bottom:10px;">
@@ -27771,7 +27821,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261130-0240';
+  var BUILD = '20261130-1250';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
