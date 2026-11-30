@@ -24639,7 +24639,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const bits = [];
       if(mi.hosted) bits.push(mi.hosted + ' video' + (mi.hosted > 1 ? 's' : '') + ' copied to Catbox');
       if(mi.github) bits.push(mi.github + ' video' + (mi.github > 1 ? 's' : '') + ' copied to your GitHub data repository — the site plays it from there');
-      if(mi.ghLater) bits.push(mi.ghLater + ' photo/video file' + (mi.ghLater > 1 ? 's are' : ' is') + ' being copied by a GitHub job — they show on the site in a few minutes (a message appears here when they are ready)');
+      if(mi.ghLater) bits.push(mi.ghLater + ' photo/video file' + (mi.ghLater > 1 ? 's are' : ' is') + ' being copied by a GitHub job — they show on the site in a few minutes, after PUBLISH at the latest within half an hour (a message appears here when they are ready)');
       if(mi.ghErr) bits.push('GitHub copy of the video failed (' + edEsc(mi.ghErr) + ') — kept Telegram\'s own link, which may expire');
       if(mi.noVideoFile) bits.push('tip: Telegram shows no video file for this post on the web; forward the post itself (not its link) to your bot — a GitHub job then copies the video at any size');
       if(mi.hostedImg) bits.push(mi.hostedImg + ' image' + (mi.hostedImg > 1 ? 's' : '') + ' copied to Catbox — the site uses the Catbox link');
@@ -25232,10 +25232,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const single = !d.group && /^tg-(\d+)-/.test(d.id) ? +d.id.split('-')[1] : 0;
     const pubOk = !d.forwarded || d.link || FHost.privateOk();
     if((d.photos.length || d.videos.length) && FPub.hasToken() && pubOk){
-      const base = 'media/tg/' + String(d.id).replace(/[^A-Za-z0-9_-]/g, '');
+      /* the file name carries the message id (m<id>.mp4 / m<id>.jpg), so the job's 30-minute sweep can fill in anything a run missed */
       const items = [];
-      d.photos.forEach((p, i)=>{ const mid = p.msg || single; if(mid) items.push({ mid, path: base + '-p' + (i + 1) + '.jpg' }); });
-      d.videos.forEach((v, i)=>{ const mid = v.msg || single; if(mid) items.push({ mid, path: base + '-' + (i + 1) + '.mp4' }); });
+      d.photos.forEach(p=>{ const mid = p.msg || single; if(mid && !items.some(x=> x.mid === mid)) items.push({ mid, path: 'media/tg/m' + mid + '.jpg' }); });
+      d.videos.forEach(v=>{ const mid = v.msg || single; if(mid && !items.some(x=> x.mid === mid && /mp4$/.test(x.path))) items.push({ mid, path: 'media/tg/m' + mid + '.mp4' }); });
       if(items.length){
         try {
           edLinkStatus('Starting the GitHub job that copies the media…', 'busy');
@@ -27821,7 +27821,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261130-1250';
+  var BUILD = '20261130-1530';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
