@@ -989,6 +989,7 @@
   .desk-img:hover{ border-color:var(--gold); }
   .desk-feed.compact .desk-img{ display:none; }
   .desk-media-wrap{ position:relative; }
+  .desk-media-wrap.tg-host{ margin-top:12px;height:clamp(170px,32vw,360px);overflow:hidden;border-radius:14px; }
   .desk-feed.compact .desk-media-wrap{ display:none; }
   .desk-play-badge{
     position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
@@ -6446,7 +6447,8 @@ function flMediaKind(u){
   if(/^data:video/i.test(u)) return 'video';
   if(/^data:image/i.test(u)) return 'image';
   /* Telegram gönderi bağlantısı */
-  if(/^https?:\/\/(t\.me|telegram\.me)\/[^\/]+\/\d+/i.test(u)) return 'telegram';
+  if(flTelegramParts(u)) return 'telegram';
+  if(/^https?:\/\//i.test(u) && u.includes('#flvposter=')) return 'video';
   if(/\.(mp4|webm|ogg|ogv|mov|m4v)(\?|#|$)/i.test(u)) return 'video';
   if(/\.(jpe?g|png|gif|webp|avif|bmp|svg)(\?|#|$)/i.test(u)) return 'image';
   /* uzantısız bağlantı — görsel varsay, yüklenmezse yedeğe düşer */
@@ -6455,8 +6457,12 @@ function flMediaKind(u){
 
 /* t.me/kanal/123 → { channel, post, embed } */
 function flTelegramParts(u){
-  const m = String(u||'').match(/^https?:\/\/(?:t\.me|telegram\.me)\/([^\/?#]+)\/(\d+)/i);
+  const m = String(u||'').match(/^https?:\/\/(?:t\.me|telegram\.me)\/(?:s\/)?(?!c\/|joinchat\/)([A-Za-z0-9_]+)\/(\d+)(?=[/?#]|$)/i);
   return m ? { channel:m[1], post:m[2], id:m[1] + '/' + m[2] } : null;
+}
+/* Match tools/tg_thumbnail.py. Never put Telegram query strings or CDN tokens in a job. */
+function flTgArchivePath(p, kind, slot){
+  return 'media/tg/link-' + p.channel.toLowerCase() + '-' + p.post + '-' + kind + '-' + slot + '.jpg';
 }
 /* TGPOSTER-v1 — kapak görselli Telegram kartı.
    Telegram büyük videoların dosyasını herkese açık vermez; yalnızca kapak resmini gösterir.
@@ -6467,7 +6473,7 @@ function flCssUrl(u){
 }
 function flTgLink(u){ return String(u || '').replace(/#flposter=.*$/, ''); }
 function flTgPoster(u){
-  const m = String(u || '').match(/#flposter=(\S+)$/);
+  const m = String(u || '').match(/#flv?poster=(\S+)$/);
   if(!m) return '';
   let p = '';
   try { p = decodeURIComponent(m[1]); } catch(e){ return ''; }
@@ -6478,9 +6484,20 @@ function flTgPoster(u){
 function flTgMake(link, poster){
   return flTgLink(link) + (poster ? '#flposter=' + encodeURIComponent(poster) : '');
 }
+/* Local editor records can predate a cover repair in data.json. */
+function flTgPreview(u){
+  const p = flTelegramParts(u);
+  return flTgPoster(u) || (p && flDataBase() ? flDataBase() + flTgArchivePath(p, 'cover', 1) : '');
+}
+function flVideoAttrs(u, lazy = false){
+  const src = String(u || '').split('#flvposter=')[0];
+  const poster = src !== u ? flTgPoster(u) : '';
+  const prefix = lazy ? 'data-' : '';
+  return prefix + 'src="' + esc(safeUrl(src)) + '"' + (poster ? ' ' + prefix + 'poster="' + esc(poster) + '"' : '');
+}
 function flTgTileInner(m){
-  const p = flTgPoster(m);
-  return p ? `<b class="tgp" style="background-image:url('${flCssUrl(p)}')"></b><i>▶</i>` : '<i>TG</i>';
+  const p = flTgPreview(m);
+  return p ? `<b class="tgp" style="background-image:url('${esc(flCssUrl(p))}')"></b><i>▶</i>` : '<i>TG</i>';
 }
 function flTelegramEmbed(u){
   const p = flTelegramParts(u);
@@ -6684,10 +6701,12 @@ const FLink = (function(){
       return { kind:'generic', url, host };
     }
     if(/^(?:t\.me|telegram\.me|telegram\.dog)$/.test(host)){
-      let m = path.match(/^\/c\/(\d+)\/(?:\d+\/)?(\d+)/);
+      if(/^\/(?:s\/)?(?:\+|joinchat\/)/i.test(path)) return { kind:'invalid', url };
+      let m = path.match(/^\/c\/(\d+)\/(?:\d+\/)?(\d+)/i);
       if(m) return { kind:'telegram', url, private:true, channel:'c/' + m[1], post:m[2] };
       m = path.match(/^\/(?:s\/)?([A-Za-z0-9_]{3,})\/(\d+)/);
       if(m) return { kind:'telegram', url, channel:m[1], post:m[2] };
+      if(/^\/(?:s\/)?c\//i.test(path)) return { kind:'invalid', url };
       return { kind:'generic', url, host };
     }
     if(/^(?:youtube\.com|youtube-nocookie\.com|music\.youtube\.com|youtu\.be)$/.test(host)){
@@ -6895,8 +6914,8 @@ const FLink = (function(){
     const root = doc.querySelector('.tgme_widget_message');
     if(!root) return null;
     const bg = el=>{
-      const m = el && (el.getAttribute('style') || '').match(/url\((['"]?)(.*?)\1\)/);
-      return m ? absUrl(m[2]) : '';
+      const m = el && (el.getAttribute('style') || '').match(/url\(\s*(['"]?)(.*?)\1\s*\)/);
+      return m ? absUrl(m[2], 'https://t.me/') : '';
     };
     const textEl = root.querySelector('.tgme_widget_message_text');
     let text = '';
@@ -6913,29 +6932,33 @@ const FLink = (function(){
     let date = null;
     if(tEl && tEl.getAttribute('datetime')){ const d = new Date(tEl.getAttribute('datetime')); if(!isNaN(d)) date = d; }
     const media = [];
-    root.querySelectorAll('.tgme_widget_message_photo_wrap').forEach(a=>{ const u = bg(a); if(u) media.push({ kind:'image', url:u }); });
-    root.querySelectorAll('video').forEach(v=>{
+    root.querySelectorAll('.tgme_widget_message_photo_wrap').forEach((a,i)=>{
+      const u = bg(a); if(u) media.push({ kind:'image', url:u, slot:i+1 });
+    });
+    /* Count slots before filtering missing URLs, independently for photos and covers. */
+    const players = '.tgme_widget_message_video_player, .tgme_widget_message_roundvideo_player';
+    const thumbs = '.tgme_widget_message_video_thumb, .tgme_widget_message_roundvideo_thumb';
+    const posters = [];
+    root.querySelectorAll(players + ', ' + thumbs + ', video').forEach(el=>{
+      if(el.parentElement.closest(players)) return;
+      const v = el.matches('video') ? el : el.querySelector('video');
+      const thumb = bg(el.matches(thumbs) ? el : el.querySelector(thumbs)) || (v && absUrl(v.getAttribute('poster'), 'https://t.me/')) || '';
+      const slot = posters.push(thumb);
+      if(!v) return;
       const sEl = v.querySelector('source');
       const src = absUrl(v.getAttribute('src') || v.getAttribute('data-src') || (sEl && (sEl.getAttribute('src') || sEl.getAttribute('data-src'))));
-      if(!src) return;
-      const wrap = v.closest('.tgme_widget_message_video_player, .tgme_widget_message_roundvideo_player, a, div');
-      const thumb = bg(wrap && wrap.querySelector('.tgme_widget_message_video_thumb, .tgme_widget_message_roundvideo_thumb')) || absUrl(v.getAttribute('poster'));
-      media.push({ kind:'video', url:src, thumb });
+      if(src) media.push({ kind:'video', url:src, thumb, slot });
     });
     /* Telegram büyük videoda <video> etiketini hiç basmaz ("Media is too big") ama kapağı çizer:
        kapağı sakla ki gönderi görselsiz kalmasın */
-    const posters = [];
-    root.querySelectorAll('.tgme_widget_message_video_thumb, .tgme_widget_message_roundvideo_thumb').forEach(el=>{
-      const u = bg(el); if(u && !posters.includes(u)) posters.push(u);
-    });
     let videoNoFile = false;
     if(!media.some(m=> m.kind === 'video')){
-      videoNoFile = !!root.querySelector('.tgme_widget_message_video_player, .tgme_widget_message_roundvideo_player, .message_media_not_supported, .tgme_widget_message_video_thumb, .tgme_widget_message_roundvideo_thumb');
+      videoNoFile = !!posters.length || !!root.querySelector('.message_media_not_supported');
       if(videoNoFile){
         /* son çare: ham metinde Telegram CDN'inden bir video adresi var mı */
         const rm = String(html).replace(/&amp;/g, '&').match(/https?:\/\/[^"'\s<>()]+?\.(?:mp4|webm|mov|m4v)(?:\?[^"'\s<>()]*)?/gi) || [];
         const hit = rm.find(u=> /telesco\.pe|cdn-?telegram|telegram-cdn|telegram\.org/i.test(u));
-        if(hit){ media.push({ kind:'video', url:absUrl(hit), thumb:posters[0] || '' }); videoNoFile = false; }
+        if(hit){ media.push({ kind:'video', url:absUrl(hit), thumb:posters[0] || '', slot:1 }); videoNoFile = false; }
       }
     }
     return { text, links, date, media, posters, videoNoFile,
@@ -6966,18 +6989,20 @@ const FLink = (function(){
       if(r.videoNoFile){
         /* herkese açık gönderi sayfasında og:video olabilir; yoksa kapağı al */
         const posters = r.posters.slice();
+        res.videoNoFile = true;
         let gotVideo = false;
         try {
           const html2 = await getAny('https://t.me/' + p.channel + '/' + p.post, 'text',
             { deadline: Date.now() + 9000, directMs: 3000, proxyMs: 4500, validate: t=> /<meta\b/i.test(t) });
           const o2 = parseOg(html2, res.canonical);
-          if(o2.video){ res.media = (res.media || []).concat([{ kind:'video', url:o2.video, thumb:o2.image || posters[0] || '' }]); gotVideo = true; }
-          else if(o2.image && !posters.length) posters.push(o2.image);
+          if(o2.video){ res.media = (res.media || []).concat([{ kind:'video', url:o2.video, thumb:posters[0] || o2.image || '', slot:1 }]); gotVideo = true; }
+          else if(o2.image && !posters.some(Boolean)) posters[0] = o2.image;
         } catch(e){ /* sayfa okunamadı — kapakla devam */ }
         if(!gotVideo){
-          if(posters.length){
-            res.media = (res.media || []).concat([{ kind:'image', url:posters[0], poster:true }]);
-            res.notes.push('Telegram does not give out this video\'s file (too big for its public embed). The cover image is saved and the card opens the post on Telegram. To play it on the site, upload a compressed copy (under 3 MB) or paste a direct .mp4 link.');
+          const first = posters.findIndex(Boolean);
+          if(first >= 0){
+            res.media = (res.media || []).concat([{ kind:'image', url:posters[first], poster:true, slot:first+1 }]);
+            res.notes.push('The video is only available on Telegram. The card opens the original post.');
           } else {
             res.notes.push('This post has a video that Telegram does not give out publicly — it will open on Telegram.');
           }
@@ -8982,19 +9007,24 @@ function flEnsureTelegramScript(){
 function flMountTelegram(host, url){
   const p = flTelegramParts(url);
   if(!host || !p) return;
-  const poster = flTgPoster(url);
-  const key = p.id + (poster ? '+p' : '');
+  const poster = flTgPreview(url);
+  const key = p.id + (poster ? '+' + flH(poster) : '');
   if(host.dataset.tgMounted === key) return;
   host.dataset.tgMounted = key;
   host.innerHTML =
-    `<a class="tg-card${poster ? ' has-poster' : ''}" href="${safeUrl(flTgLink(url))}" target="_blank" rel="noopener">
+    `<a class="tg-card" href="${esc(safeUrl(flTgLink(url)))}" target="_blank" rel="noopener">
        <span class="tg-card-icon">▶</span>
        <span class="tg-card-ch">@${esc(p.channel)}</span>
-       <span class="tg-card-hint">${poster ? 'WATCH ON TELEGRAM' : 'OPEN IN TELEGRAM'} ↗</span>
+       <span class="tg-card-hint">OPEN IN TELEGRAM ↗</span>
      </a>`;
   if(poster){
     const a = host.firstElementChild;
-    if(a) a.style.backgroundImage = 'url("' + flCssUrl(poster) + '")';
+    const image = new Image();
+    image.onload = ()=>{
+      a.style.backgroundImage = 'url("' + flCssUrl(poster) + '")';
+      a.classList.add('has-poster');
+    };
+    image.src = poster;
   }
 }
 
@@ -9044,6 +9074,7 @@ function flActivateMedia(root){
     const src = el.dataset.src;
     if(!src) return;
     el.removeAttribute('data-src');
+    if(el.dataset.poster){ el.poster = el.dataset.poster; delete el.dataset.poster; }
     el.src = src;
     if(el.tagName === 'VIDEO'){
       el.muted = true; el.loop = true; el.playsInline = true;
@@ -9186,6 +9217,15 @@ function flApplyRemote(data){
       frame.appendChild(box);
     } else if(v.parentElement){
       v.parentElement.classList.add('fl-vfail-thumb');
+      if(v.poster){
+        const img = new Image();
+        img.alt = 'Video preview';
+        img.className = v.className;
+        img.onerror = ()=> img.parentElement?.classList.add('media-bad');
+        img.src = v.poster;
+        v.removeAttribute('onerror');
+        v.replaceWith(img);
+      }
     }
   }, true);
 })();
@@ -9639,7 +9679,7 @@ function fpubOpen(){
           <input type="password" id="fpub-token" autocomplete="off" spellcheck="false">
           <div class="ed-hint" id="fpub-tokhint"></div></div>
         <details><summary>How do I get a token?</summary>
-          <p class="fpub-p">github.com → your photo → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token. Repository access: <b>Only select repositories</b> → your data repo. Permissions → Repository permissions → <b>Contents: Read and write</b>. Generate, copy, paste it above.</p></details>
+          <p class="fpub-p">github.com → your photo → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token. Repository access: <b>Only select repositories</b> → your data repo. Permissions → Repository permissions → <b>Contents: Read and write</b>. For Telegram media and thumbnails, also grant <b>Actions: Read and write</b>. Generate, copy, paste it above.</p></details>
         <div class="ed-two"><div class="ed-f"><label>DATA REPOSITORY</label><input id="fpub-repo" spellcheck="false"></div>
           <div class="ed-f"><label>BRANCH</label><input id="fpub-branch" spellcheck="false"></div></div>
         <label class="fpub-opt"><input type="checkbox" id="fpub-auto"> <span>Publish automatically once a day when something changed (runs while the app is open)</span></label>
@@ -12054,7 +12094,7 @@ function popupHtml(ev, k){
           const kd = flMediaKind(m);
           if(kd === 'telegram') return `<span class="pm tg-mini" data-evmi="${k}">${flTgTileInner(m)}</span>`;
           return kd === 'video'
-            ? `<span class="pm" data-evmi="${k}"><video src="${safeUrl(m)}" muted></video></span>`
+            ? `<span class="pm" data-evmi="${k}"><video ${flVideoAttrs(m)} muted></video></span>`
             : `<span class="pm" data-evmi="${k}"><img src="${safeUrl(m)}" alt=""></span>`;
         }).join('')
       }${ev.media.length > 4 ? `<span class="pm more">+${ev.media.length-4}</span>` : ''}</div>` : ''}
@@ -12423,7 +12463,7 @@ function eventCardHTML(ev){
         const inner = kind === 'telegram'
           ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
           : kind === 'video'
-            ? `<video data-src="${safeUrl(m)}" muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
+            ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
             : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
         return `<span class="evm ${kind==='telegram'?'tg-embed':kind==='video'?'evm-v':''}" data-evm="${k}">${inner}<span class="evm-vig"></span></span>`;
       }).join('')}${evMed.length>6 ? `<span class="evm-more">+${evMed.length-6}</span>` : ''}</div>`
@@ -15883,7 +15923,7 @@ function deskThreadMediaHtml(list, start){
   return '<div class="dth-media">' + list.map((u, j)=>{
     const k = flMediaKind(u);
     return '<div class="dth-m" data-mi="' + (start + j) + '">' + (k === 'video'
-      ? '<video src="' + safeUrl(u) + '" muted preload="metadata" playsinline></video><span class="desk-play-badge"></span>'
+      ? '<video ' + flVideoAttrs(u) + ' muted preload="metadata" playsinline></video><span class="desk-play-badge"></span>'
       : '<img src="' + safeUrl(u) + '" alt="" loading="lazy">') + '</div>';
   }).join('') + '</div>';
 }
@@ -15957,10 +15997,11 @@ function renderDeskFeed(){
     const m0 = (d.media && d.media[0]) ? (d.media[0].url || d.media[0]) : '';
     const mKind = m0 ? flMediaKind(m0) : 'none';
     const mediaHtml = mKind === 'video'
-      ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" src="${m0}" muted preload="metadata" playsinline></video><span class="desk-play-badge"></span></div>`
+      ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" ${flVideoAttrs(m0)} muted preload="metadata" playsinline></video><span class="desk-play-badge"></span></div>`
       : mKind === 'image'
-        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${m0}" alt="" loading="lazy"></div>`
-        : '';
+        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(m0))}" alt="" loading="lazy"></div>`
+        : mKind === 'telegram'
+          ? `<div class="desk-media-wrap tg-host" data-tg-url="${esc(m0)}"></div>` : '';
     const avatarUrl = (d.avatar) ? d.avatar : '';
     return `
     <div class="desk-card kind-${d.kind}${thv ? ' desk-thread' : ''}"${thv ? ` data-ti="${i}"` : ''}>
@@ -15994,6 +16035,7 @@ function renderDeskFeed(){
   `; }).join('');
 
   /* fotoğraf veya videoya tıklayınca tam ekran lightbox'ta açılsın */
+  flMountAllTelegram(el);
   el.querySelectorAll('.desk-media-wrap[data-di]').forEach(wrap=>{
     wrap.addEventListener('click', ()=>{
       if(typeof lbOpen !== 'function') return;
@@ -21814,7 +21856,7 @@ function renderAmbMap(rows){
               const k = flMediaKind(m);
               if(k === 'telegram') return `<span class="pm tg-mini" data-mi="${i}">${flTgTileInner(m)}</span>`;
               return k === 'video'
-                ? `<span class="pm vid" data-mi="${i}"><video src="${safeUrl(m)}" muted></video><i>▶</i></span>`
+                ? `<span class="pm vid" data-mi="${i}"><video ${flVideoAttrs(m)} muted></video><i>▶</i></span>`
                 : `<span class="pm" data-mi="${i}"><img src="${safeUrl(m)}" alt=""></span>`;
             }).join('')
           }${d.media.length > 4 ? `<span class="pm more">+${d.media.length-4}</span>` : ''}</div>` : ''}
@@ -21859,7 +21901,7 @@ function renderAmbList(rows){
       const inner = kind === 'telegram'
         ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
         : kind === 'video'
-          ? `<video data-src="${safeUrl(m)}" muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
+          ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
           : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
       return `<span class="rm ${kind==='telegram'?'tg-embed':''}" data-rm="${i}">${inner}<span class="rm-vig"></span></span>`;
     }).join('') + (med.length > 4 ? `<span class="rm-more">+${med.length-4}</span>` : '');
@@ -23556,11 +23598,11 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const host = document.getElementById('ed-media');
       if(!host) return;
       const draw = ()=>{
-        host.innerHTML = edMedia.length ? edMedia.map((m,i)=>`
+        host.innerHTML = edMedia.length ? edMedia.map(edPreview).map((m,i)=>`
           <div class="edm ${flMediaKind(m)==='telegram'?'tg-mini':''}">
             ${ flMediaKind(m)==='telegram' ? flTgTileInner(m)
-              : flMediaKind(m)==='video' ? `<video src="${safeUrl(m)}" muted></video>`
-              : `<img src="${safeUrl(m)}" alt="">` }
+              : flMediaKind(m)==='video' ? `<video ${flVideoAttrs(m)} muted></video>`
+              : edImageHtml(m) }
             <span class="edm-x" data-mx="${i}">✕</span>
             <span class="edm-n">${i+1}</span>
           </div>`).join('')
@@ -23606,7 +23648,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const draw = ()=>{
         host.innerHTML = edGeo.length ? edGeo.map((m,i)=>`
           <div class="edm">
-            ${ flMediaKind(m)==='video' ? `<video src="${safeUrl(m)}" muted></video>` : `<img src="${safeUrl(m)}" alt="">` }
+            ${ flMediaKind(m)==='video' ? `<video ${flVideoAttrs(m)} muted></video>` : edImageHtml(m) }
             <span class="edm-x" data-gx="${i}">✕</span>
             <span class="edm-n">${i+1}</span>
           </div>`).join('')
@@ -23635,18 +23677,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           }
         } else coNote = ' · no coordinates in the post';
         const imgs = (res && res.ok ? (res.media||[]) : []).filter(m=> m && m.url && m.kind === 'image' && !m.poster);
-        const stable = res && (res.platform === 'x' || res.platform === 'youtube' || res.platform === 'media');
         let n = 0;
-        for(const m of imgs){
-          let val = m.url;
-          if(!stable){
-            try {
-              const blob = await FLink.fetchImageBlob(m.url);
-              val = await edShrinkImage(new File([blob], 'geo-photo', { type:blob.type }), 1280, 0.78);
-            } catch(e){}
-          }
-          if(add(val)) n++;
-        }
+        for(const m of imgs) if(add(await edGeoImage(res, m))) n++;
         toast((n ? n + ' geolocation photo' + (n>1?'s':'') + ' added' : (imgs.length ? 'Already added' : 'No photos found in that link')) + coNote);
         return n;
       };
@@ -23692,7 +23724,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
             <div class="ed-hint edgl-info">${edEsc(info(g))}</div>
             <div class="ed-media">${(g.media || []).map((m,k)=>`
               <div class="edm">
-                ${ flMediaKind(m)==='video' ? `<video src="${safeUrl(m)}" muted></video>` : `<img src="${safeUrl(m)}" alt="">` }
+                ${ flMediaKind(m)==='video' ? `<video ${flVideoAttrs(m)} muted></video>` : edImageHtml(m) }
                 <span class="edm-x" data-gpx="${i}:${k}">✕</span><span class="edm-n">${k+1}</span>
               </div>`).join('') || '<div class="ed-hint" style="margin:0;">No photos.</div>'}</div>
           </div>`).join('')
@@ -23734,13 +23766,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           const res = await FLink.resolve(u);
           if(!res || !res.ok){ toast('Could not read the link: ' + ((res && res.error) || 'failed')); return; }
           const imgs = (res.media || []).filter(m=> m && m.url && m.kind === 'image' && !m.poster);
-          const stable = res.platform === 'x' || res.platform === 'youtube' || res.platform === 'media';
           const media = [];
           for(const m of imgs){
-            let val = m.url;
-            if(!stable){
-              try { const blob = await FLink.fetchImageBlob(m.url); val = await edShrinkImage(new File([blob], 'geo-photo', { type:blob.type }), 1280, 0.78); } catch(e){}
-            }
+            const val = await edGeoImage(res, m);
             if(media.indexOf(val) < 0) media.push(val);
           }
           const co = res.coords ? res.coords[0] + ', ' + res.coords[1] : '';
@@ -23775,7 +23803,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
             + '<span class="edt-x" data-tx="' + i + '">✕ remove this post</span></div>'
             + '<textarea data-tt="' + i + '" spellcheck="false">' + edEsc(t.text) + '</textarea>'
             + '<div class="ed-media">' + (t.media || []).map((m, j)=> '<div class="edm">'
-              + (flMediaKind(m) === 'video' ? '<video src="' + safeUrl(m) + '" muted></video>' : '<img src="' + safeUrl(m) + '" alt="" loading="lazy">')
+              + (flMediaKind(m) === 'video' ? '<video ' + flVideoAttrs(m) + ' muted></video>' : '<img src="' + safeUrl(m) + '" alt="" loading="lazy">')
               + '<span class="edm-x" data-tm="' + i + ':' + j + '">✕</span><span class="edm-n">' + (j + 1) + '</span></div>').join('') + '</div></div>').join('');
         host.querySelectorAll('[data-tt]').forEach(ta=> ta.addEventListener('input', ()=>{ if(edThread[+ta.dataset.tt]) edThread[+ta.dataset.tt].text = ta.value; }));
         host.querySelectorAll('[data-tx]').forEach(b=> b.addEventListener('click', ()=>{ edThread.splice(+b.dataset.tx, 1); draw(); }));
@@ -24496,9 +24524,84 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     return u;
   }
 
-  /* çözülen medyayı forma ekle. Telegram görselleri Catbox açıksa Catbox'a yüklenir (bağlantı kalır);
-     kalıcı olmayan diğer bağlantılardaki (Instagram, haber siteleri) görseller — ve Catbox'a yüklenemeyen
-     Telegram görselleri — küçültülüp gömülür; X/YouTube görselleri kalıcıdır, bağlantı olarak kalır. */
+  /* A queued job only receives the public post ID. Use temporary CDN URLs for
+     the editor preview only. Saved records reference the retryable archive path. */
+  const edTgPending = new Map();
+  async function edTgArchive(res, kind, slot, preview, out){
+    const p = res.platform === 'telegram' && flTelegramParts(res.canonical);
+    if(!p || !FPub.hasToken() || flkGet('flLinkEmbed') === '0' || !(slot >= 1 && slot <= 100)) return '';
+    const raw = FPub.rawUrl(flTgArchivePath(p, kind, slot));
+    if(!edTgPending.has(raw)){
+      // Actions keeps one pending run per workflow group. Send all album slots together.
+      const album = kind === 'image' && !FHost.enabled()
+        ? (res.media || []).filter(m=> m && m.kind === 'image' && !m.poster && m.url && m.slot >= 1 && m.slot <= 100)
+        : [];
+      if(!album.length) album.push({slot, url:preview});
+      try {
+        await FPub.dispatch('tg-thumbnail.yml', { post:'https://t.me/' + p.id, kind, slot:album.map(m=> m.slot).join(',') });
+      } catch(err){
+        const note = 'Could not start the Telegram image archive (' + err.message + ').';
+        if(res.notes && !res.notes.includes(note)) res.notes.push(note);
+        return '';
+      }
+      for(const m of album){
+        const url = FPub.rawUrl(flTgArchivePath(p, kind, m.slot));
+        if(!edTgPending.has(url)) edWatchThumbnail(url, m.url);
+      }
+    }
+    if(out) out.queued = (out.queued || 0) + 1;
+    return raw;
+  }
+  function edWatchThumbnail(raw, preview){
+    edTgPending.set(raw, '');
+    const refresh = url=>{
+      edTgPending.set(raw, url);
+      if(edMediaRedraw && edMedia.some(m=> m === raw || flTgPoster(m) === raw)) edMediaRedraw();
+      document.querySelectorAll('#editor img[data-archive]').forEach(img=>{
+        if(img.dataset.archive === raw) img.src = url;
+      });
+    };
+    if(preview){
+      const image = new Image();
+      image.onload = ()=>{ if(edTgPending.get(raw) === '') refresh(preview); };
+      image.src = preview;
+    }
+    let tries = 0;
+    const check = async ()=>{
+      const url = raw + '?t=' + Date.now();
+      try {
+        const r = await fetch(url, { method:'HEAD', cache:'no-store' });
+        if(r.ok){ refresh(url); return; }
+      } catch(e){}
+      if(++tries < 20) setTimeout(check, 30000);
+      else edTgPending.delete(raw);
+    };
+    setTimeout(check, 30000);
+  }
+  function edPreview(m){
+    const poster = flTgPoster(m);
+    const preview = edTgPending.get(poster);
+    if(!preview || !poster) return m;
+    return String(m).split('#flvposter=')[0].split('#flposter=')[0]
+      + (flMediaKind(m) === 'video' ? '#flvposter=' : '#flposter=') + encodeURIComponent(preview);
+  }
+  function edImageHtml(url){
+    const pending = edTgPending.has(url);
+    const attrs = pending ? ' data-archive="' + esc(url) + '" alt="TG"' : ' alt=""';
+    return '<img src="' + esc(safeUrl(edTgPending.get(url) || url)) + '"' + attrs + '>';
+  }
+  async function edGeoImage(res, m){
+    if(['x','youtube','media'].includes(res.platform)) return m.url;
+    const archived = await edTgArchive(res, 'image', m.slot, m.url);
+    if(archived) return archived;
+    try {
+      const blob = await FLink.fetchImageBlob(m.url);
+      return await edShrinkImage(new File([blob], 'geo-photo', { type:blob.type }), 1280, 0.78);
+    } catch(e){ return m.url; }
+  }
+
+  /* Keep existing Catbox uploads. Public Telegram links use the data repository
+     when available, with the browser's embedded copy as a fallback. */
   async function edAddResolvedMedia(res){
     const items = (res.media || []).filter(m=> m && m.url);
     const embedOn = flkGet('flLinkEmbed') !== '0';
@@ -24506,11 +24609,13 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const out = { added:0, saved:0, failed:0, videos:0, embedCard:false, poster:false };
     const poster = items.find(m=> m.poster);
     const hasVideoFile = items.some(m=> m.kind === 'video');
+    const tgPublic = res.platform === 'telegram' && flTelegramParts(res.canonical);
+    const target = edMedia;
     let n = 0, hostDown = false;
     for(const m of items){
       n++;
       if(m.poster) continue;                 /* kapak aşağıda, Telegram kartıyla birlikte eklenir */
-      if(edMedia.includes(m.url)) continue;
+      if(target.some(x=> x === m.url || (m.kind === 'video' && typeof x === 'string' && x.startsWith(m.url + '#flvposter=')))) continue;
       let val = m.url;
       if(m.kind === 'video') out.videos++;
       /* Telegram'ın CDN video bağlantısı süreli; Catbox kendisi indirip kalıcı bir kopya yapar */
@@ -24549,37 +24654,49 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       }
       if(hostedImg){ val = hostedImg; }
       else if(m.kind === 'image' && embedOn && !stable){
-        edLinkStatus('Saving image ' + n + '/' + items.length + '…', 'busy');
-        try {
-          const blob = await FLink.fetchImageBlob(m.url);
-          val = await edShrinkImage(new File([blob], 'link-image', { type:blob.type }), 1280, 0.78);
-          out.saved++;
-        } catch(e){ out.failed++; }
+        const archived = await edTgArchive(res, 'image', m.slot, m.url, out);
+        if(archived) val = archived;
+        else {
+          edLinkStatus('Saving image ' + n + '/' + items.length + '…', 'busy');
+          try {
+            const blob = await FLink.fetchImageBlob(m.url);
+            val = await edShrinkImage(new File([blob], 'link-image', { type:blob.type }), 1280, 0.78);
+            out.saved++;
+          } catch(e){ out.failed++; }
+        }
       }
-      edMedia.push(val); out.added++;
-    }
-    const tgPublic = res.platform === 'telegram' && res.canonical && !/\/c\//.test(res.canonical) && /^https:\/\/t\.me\//.test(res.canonical);
-    if(poster && !hasVideoFile && tgPublic){
-      out.noVideoFile = true;
-      /* video dosyası alınamadı: küçük bir kapak kopyası + "Telegram'da aç" kartı */
-      let pv = poster.url;
-      if(embedOn){
-        edLinkStatus('Saving the video cover…', 'busy');
-        try {
-          const blob = await FLink.fetchImageBlob(poster.url);
-          pv = await edShrinkImage(new File([blob], 'cover', { type:blob.type }), 640, 0.7);
-          out.saved++;
-        } catch(e){ out.failed++; }
+      if(tgPublic && m.kind === 'video' && m.thumb){
+        const cover = await edTgArchive(res, 'cover', m.slot || 1, m.thumb, out) || m.thumb;
+        val += '#flvposter=' + encodeURIComponent(cover);
       }
-      const card = flTgMake(res.canonical, pv);
-      const ex = edMedia.findIndex(x=> flTgLink(x) === res.canonical);
-      if(ex < 0){ edMedia.push(card); out.added++; out.embedCard = true; out.poster = true; }
-      else if(!flTgPoster(edMedia[ex])){ edMedia[ex] = card; out.added++; out.embedCard = true; out.poster = true; }   /* kapaksız eski kartı kapaklısıyla değiştir */
+      if(!target.includes(val)){ target.push(val); out.added++; }
     }
-    if(!out.added && res.platform === 'telegram' && res.canonical && !/\/c\//.test(res.canonical) && /^https:\/\/t\.me\//.test(res.canonical)){
-      if(!edMedia.some(x=> flTgLink(x) === res.canonical)){ edMedia.push(res.canonical); out.added++; out.embedCard = true; }
+    if(tgPublic && !hasVideoFile && (poster || res.videoNoFile || !items.length)){
+      const ex = target.findIndex(x=> flTgLink(x).toLowerCase() === res.canonical.toLowerCase());
+      const old = ex < 0 ? '' : flTgPoster(target[ex]);
+      if(!old || /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(old)){
+        const preview = poster ? poster.url : '';
+        let pv = '';
+        if(poster || res.videoNoFile || res.partial){
+          pv = await edTgArchive(res, 'cover', poster ? poster.slot : 1, preview, out);
+        }
+        if(!pv && preview && embedOn){
+          edLinkStatus('Saving the video cover…', 'busy');
+          try {
+            const blob = await FLink.fetchImageBlob(preview);
+            pv = await edShrinkImage(new File([blob], 'cover', { type:blob.type }), 640, 0.7);
+            out.saved++;
+          } catch(e){ out.failed++; }
+        }
+        const card = flTgMake(res.canonical, pv || preview || old);
+        if(ex < 0){ target.push(card); out.added++; }
+        else if(target[ex] !== card){ target[ex] = card; out.added++; }
+        out.embedCard = true; out.poster = !!(pv || preview || old);
+        out.noVideoFile = !!(poster || res.videoNoFile);
+      }
     }
-    if(edMediaRedraw) edMediaRedraw();
+    if(!out.added && tgPublic) out.duplicate = true;
+    if(target === edMedia && edMediaRedraw) edMediaRedraw();
     return out;
   }
 
@@ -24646,9 +24763,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       if(mi.imgHostErr) bits.push('Catbox image copy failed (' + edEsc(mi.imgHostErr) + ') — used the usual handling (small embedded copy or the original link)');
       if(mi.hostErr) bits.push('Catbox copy failed (' + edEsc(mi.hostErr) + ') — kept Telegram\'s own link, which may expire');
       if(mi.added) bits.push(mi.added + ' media added' + (mi.saved ? ' (' + mi.saved + ' saved as permanent copy)' : ''));
-      if(mi.embedCard) bits.push(mi.poster ? 'video file not available from Telegram — cover image saved, the card opens the post on Telegram' : 'no downloadable media — Telegram embed card added');
+      if(mi.queued) bits.push('GitHub is preparing ' + mi.queued + ' preview(s). Missing images are retried after publishing.');
+      if(mi.embedCard) bits.push('The card opens the original post on Telegram.');
       if(mi.failed) bits.push(mi.failed + ' image(s) could not be saved and stay remote links (may expire)');
-      if(!mi.added && !mi.failed) bits.push('no media found');
+      if(!mi.added && !mi.failed) bits.push(mi.duplicate ? 'Media already added' : 'no media found');
       lines.push(bits.join(' · '));
     }
     (res.notes || []).forEach(n=> lines.push('<span class="ed-link-note">' + edEsc(n) + '</span>'));
@@ -25008,15 +25126,17 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const u = String(raw).trim();
       if(!u) continue;
       const p = FLink.parse(u);
+      if(p.private || (p.kind === 'invalid' && /(?:t|telegram)\.me\//i.test(u))){ toast('Only public Telegram posts can be imported'); continue; }
       if(p.kind === 'media-image' || p.kind === 'media-video' || p.kind === 'invalid'){ edMediaAdd(u); continue; }
       toast('Fetching media from the link…');
       const res = await FLink.resolve(u);
       let mi = { added:0 };
       if(res.ok) mi = await edAddResolvedMedia(res);
+      if(mi.duplicate){ toast('Media already added'); continue; }
       if(!mi.added){
         edMediaAdd(u);   /* eski davranış: bağlantının kendisi (Telegram gömme kartı / düz URL) */
         toast(res.ok ? 'No media found — link added as-is' : 'Could not read the link — added as-is');
-      } else toast(mi.added + ' media added' + (mi.saved ? ' · saved as permanent copy' : ''));
+      } else toast(mi.added + ' media added' + (mi.queued ? ' · GitHub is preparing images' : mi.saved ? ' · saved as permanent copy' : ''));
     }
   }
 
@@ -25218,7 +25338,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(!d.link && d.urls.length){
       edLinkStatus('Reading the link in your message…', 'busy');
       const r2 = await FLink.resolve(d.urls[0]);
-      if(r2.ok && !r2.partial){ if(!r2.text) r2.text = d.text; r2.notes.push('Used the first link in your message.'); res = r2; }
+      if(r2.ok && (!r2.partial || (r2.platform === 'telegram' && flTelegramParts(r2.canonical)))){ if(!r2.text) r2.text = d.text; r2.notes.push('Used the first link in your message.'); res = r2; }
       else { res.url = res.canonical = d.urls[0]; if(r2.ok) res.notes.push('The link in your message could not be read — kept as the source.'); }
     }
     if(!alive()) return;
@@ -25345,6 +25465,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const r3 = await FLink.resolve(d.link);
       if(r3.ok){
         const m3 = await edAddResolvedMedia(r3);
+        mi.queued = m3.queued || 0;
         mi.added += m3.added; mi.saved += m3.saved; mi.videos += m3.videos; mi.embedCard = m3.embedCard; mi.poster = m3.poster;
         mi.hosted = (mi.hosted || 0) + (m3.hosted || 0); if(m3.hostErr) mi.hostErr = m3.hostErr;
         mi.github = (mi.github || 0) + (m3.github || 0); if(m3.ghErr) mi.ghErr = m3.ghErr; if(m3.noVideoFile) mi.noVideoFile = true;
@@ -25352,8 +25473,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         if(m3.added) res.notes.push('Media taken from the public post link instead.');
       }
     }
-    if(res.media && res.media.length){
+    if((res.media && res.media.length) || (res.platform === 'telegram' && res.partial && !d.link && !d.photos.length && !d.videos.length)){
       const m4 = await edAddResolvedMedia(res);
+      mi.queued = (mi.queued || 0) + (m4.queued || 0);
+      if(m4.embedCard){ mi.embedCard = true; mi.poster = m4.poster; }
       mi.added += m4.added; mi.saved += m4.saved; mi.failed += m4.failed; mi.videos += m4.videos;
       mi.hosted = (mi.hosted || 0) + (m4.hosted || 0); if(m4.hostErr) mi.hostErr = m4.hostErr;
       mi.github = (mi.github || 0) + (m4.github || 0); if(m4.ghErr) mi.ghErr = m4.ghErr; if(m4.noVideoFile) mi.noVideoFile = true;
@@ -27314,7 +27437,7 @@ function lbRenderGeo(){
     const base = off; off += l.photos.length;
     const ph = l.photos.map((m,i)=>
       `<span class="lt ${lbIdx === base + i ? 'on' : ''}" data-gi="${base + i}">${
-        flMediaKind(m) === 'video' ? `<video src="${safeUrl(m)}" muted></video>` : `<img src="${safeUrl(m)}" alt="">`}</span>`).join('');
+        flMediaKind(m) === 'video' ? `<video ${flVideoAttrs(m)} muted></video>` : `<img src="${safeUrl(m)}" alt="">`}</span>`).join('');
     const phHtml = ph
       ? ph + (l.auto && !l.stored ? '<div class="lg-note">PHOTOS FROM THE GEOLOCATION POST</div>' : '')
       : l.busy ? '<div class="lg-empty">Fetching photos from the geolocation post…</div>'
@@ -27352,7 +27475,7 @@ function lbRender(){
     : kind === 'telegram'
       ? `<div class="lb-tg tg-host" data-tg-url="${safeUrl(cur)}"></div>`
       : kind === 'video'
-        ? `<video src="${safeUrl(cur)}" controls autoplay loop></video>`
+        ? `<video ${flVideoAttrs(cur)} controls autoplay loop></video>`
         : `<img src="${safeUrl(cur)}" alt="">`;
 
   let bits;
@@ -27394,7 +27517,7 @@ function lbRender(){
   document.getElementById('lb-thumbs').innerHTML = media.slice(0, d._geo ? d._geo.n : media.length).map((m,i)=>
     `<span class="lt ${i===lbIdx?'on':''} ${flMediaKind(m)==='telegram'?'tg-mini':''}" data-li="${i}">${
       flMediaKind(m)==='telegram' ? flTgTileInner(m)
-        : flMediaKind(m)==='video' ? `<video src="${safeUrl(m)}" muted></video>`
+        : flMediaKind(m)==='video' ? `<video ${flVideoAttrs(m)} muted></video>`
         : `<img src="${safeUrl(m)}" alt="">`}</span>`).join('');
   document.getElementById('lb-thumbs').querySelectorAll('[data-li]').forEach(el=>
     el.addEventListener('click', ()=>{ lbIdx = +el.dataset.li; lbRender(); }));
@@ -27487,7 +27610,7 @@ function fsCardHtml(ev){
         const inner = kind === 'telegram'
           ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
           : kind === 'video'
-            ? `<video data-src="${safeUrl(m)}" muted loop playsinline preload="metadata" onerror="this.parentElement.classList.add('media-bad')"></video>`
+            ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="metadata" onerror="this.parentElement.classList.add('media-bad')"></video>`
             : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
         return `<span class="evm ${kind==='telegram'?'tg-embed':kind==='video'?'evm-v':''}" data-evm="${k}">${inner}<span class="evm-vig"></span></span>`;
       }).join('')}${evMed.length>6 ? `<span class="evm-more">+${evMed.length-6}</span>` : ''}</div>`
@@ -27609,6 +27732,8 @@ function fsActivateLazy(root){
     const src = el.dataset.src;
     if(!src) return;
     el.removeAttribute('data-src');
+    if(el.dataset.poster){ el.poster = el.dataset.poster; delete el.dataset.poster; }
+    if(el.tagName === 'VIDEO' && el.poster) el.preload = 'none';
     el.src = src;
     if(el.tagName === 'VIDEO'){
       el.muted = true; el.loop = true; el.playsInline = true;
@@ -27616,7 +27741,7 @@ function fsActivateLazy(root){
          göstermeyebiliyor; metadata yüklenince küçük bir zamana atlayıp
          kareyi zorla çizdiriyoruz — böylece video "thumbnail" gibi durur. */
       el.addEventListener('loadedmetadata', ()=>{
-        if(el.paused){ try{ el.currentTime = 0.01; } catch(err){} }
+        if(!el.poster && el.paused){ try{ el.currentTime = 0.01; } catch(err){} }
       }, { once:true });
     }
   });
@@ -27627,7 +27752,9 @@ function fsActivateLazy(root){
 function fsResetToThumb(video){
   try{
     video.pause();
-    video.currentTime = 0.01;
+    if(video.poster){
+      if(video.currentTime > 0){ video.preload = 'none'; video.load(); }
+    } else video.currentTime = 0.01;
   } catch(err){}
 }
 
@@ -27821,7 +27948,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261130-1530';
+  var BUILD = '20261212-1315';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
