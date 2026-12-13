@@ -3367,10 +3367,6 @@
   }
   .lb-frame img, .lb-frame video{ max-width:100%;max-height:100%;object-fit:contain;display:block; }
   .lb-frame .lb-yt{ width:100%;max-height:100%;aspect-ratio:16/9;border:0;display:block;background:#000; }
-  /* YouTube tile marker (thumbnail + small red play mark) */
-  i.yt-badge{ position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);inset:auto;width:30px;height:21px;border-radius:6px;
-    background:rgba(220,0,0,.9);color:#fff;font-style:normal;font-size:10px;line-height:21px;text-align:center;display:block;
-    pointer-events:none;z-index:3;box-shadow:0 1px 4px rgba(0,0,0,.6); }
   .lb-nav{
     flex:none;width:42px;height:42px;display:flex;align-items:center;justify-content:center;
     font-size:26px;color:#7d8a94;cursor:pointer;border:1px solid #1e262c;user-select:none;
@@ -6471,7 +6467,7 @@ function flYtThumb(u){ const id = flYtId(u); return id ? 'https://i.ytimg.com/vi
 function flYtEmbed(u){ const id = flYtId(u); return id ? 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1' : ''; }
 /* the picture to show for a media entry in an <img>: a YouTube video shows its thumbnail */
 function flMediaThumb(m){ return flYtId(m) ? flYtThumb(m) : m; }
-const FL_YT_BADGE = '<i class="yt-badge" aria-hidden="true">▶</i>';
+const FL_YT_BADGE = '';   /* no play mark on YouTube tiles (owner's choice): the thumbnail alone */
 
 /* t.me/kanal/123 → { channel, post, embed } */
 function flTelegramParts(u){
@@ -12135,7 +12131,7 @@ function popupHtml(ev, k){
           if(kd === 'telegram') return `<span class="pm tg-mini" data-evmi="${k}">${flTgTileInner(m)}</span>`;
           return kd === 'video'
             ? `<span class="pm" data-evmi="${k}"><video ${flVideoAttrs(m)} muted></video></span>`
-            : `<span class="pm${kd === 'youtube' ? ' vid' : ''}" data-evmi="${k}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${kd === 'youtube' ? FL_YT_BADGE : ''}</span>`;
+            : `<span class="pm" data-evmi="${k}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${kd === 'youtube' ? FL_YT_BADGE : ''}</span>`;
         }).join('')
       }${ev.media.length > 4 ? `<span class="pm more">+${ev.media.length-4}</span>` : ''}</div>` : ''}
       ${(ev.mainSrc || gsrc || (ev.extraSrc||[]).length) ? `<div class="popup-srcs">
@@ -16039,7 +16035,7 @@ function renderDeskFeed(){
     const mediaHtml = mKind === 'video'
       ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" ${flVideoAttrs(m0)} muted preload="metadata" playsinline></video><span class="desk-play-badge"></span></div>`
       : mKind === 'image' || mKind === 'youtube'
-        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(flMediaThumb(m0)))}" alt="" loading="lazy">${mKind === 'youtube' ? '<span class="desk-play-badge"></span>' : ''}</div>`
+        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(flMediaThumb(m0)))}" alt="" loading="lazy"></div>`
         : mKind === 'telegram'
           ? `<div class="desk-media-wrap tg-host" data-tg-url="${esc(m0)}"></div>` : '';
     const avatarUrl = (d.avatar) ? d.avatar : '';
@@ -21897,7 +21893,7 @@ function renderAmbMap(rows){
               if(k === 'telegram') return `<span class="pm tg-mini" data-mi="${i}">${flTgTileInner(m)}</span>`;
               return k === 'video'
                 ? `<span class="pm vid" data-mi="${i}"><video ${flVideoAttrs(m)} muted></video><i>▶</i></span>`
-                : `<span class="pm${k === 'youtube' ? ' vid' : ''}" data-mi="${i}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${k === 'youtube' ? FL_YT_BADGE : ''}</span>`;
+                : `<span class="pm" data-mi="${i}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${k === 'youtube' ? FL_YT_BADGE : ''}</span>`;
             }).join('')
           }${d.media.length > 4 ? `<span class="pm more">+${d.media.length-4}</span>` : ''}</div>` : ''}
           ${d.note ? `<div class="pop-note">${escRich(d.note)}</div>` : ''}
