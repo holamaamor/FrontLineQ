@@ -6489,9 +6489,14 @@ function flTgPreview(u){
   const p = flTelegramParts(u);
   return flTgPoster(u) || (p && flDataBase() ? flDataBase() + flTgArchivePath(p, 'cover', 1) : '');
 }
+/* Videos the Telegram inbox job copied (media/tg/<name>.mp4) have a cover frame next to them: <name>-t.jpg */
+function flAutoPoster(src){
+  const m = /^(https:\/\/raw\.githubusercontent\.com\/[^?#\s]+\/media\/tg\/[A-Za-z0-9_-]+)\.mp4$/i.exec(String(src || ''));
+  return m ? m[1] + '-t.jpg' : '';
+}
 function flVideoAttrs(u, lazy = false){
   const src = String(u || '').split('#flvposter=')[0];
-  const poster = src !== u ? flTgPoster(u) : '';
+  const poster = (src !== u ? flTgPoster(u) : '') || flAutoPoster(src);
   const prefix = lazy ? 'data-' : '';
   return prefix + 'src="' + esc(safeUrl(src)) + '"' + (poster ? ' ' + prefix + 'poster="' + esc(poster) + '"' : '');
 }
@@ -27948,7 +27953,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261212-1315';
+  var BUILD = '20261213-1500';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
