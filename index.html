@@ -3366,6 +3366,11 @@
     background:#05090d;border:1px solid #1e262c;overflow:hidden;
   }
   .lb-frame img, .lb-frame video{ max-width:100%;max-height:100%;object-fit:contain;display:block; }
+  .lb-frame .lb-yt{ width:100%;max-height:100%;aspect-ratio:16/9;border:0;display:block;background:#000; }
+  /* YouTube tile marker (thumbnail + small red play mark) */
+  i.yt-badge{ position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);inset:auto;width:30px;height:21px;border-radius:6px;
+    background:rgba(220,0,0,.9);color:#fff;font-style:normal;font-size:10px;line-height:21px;text-align:center;display:block;
+    pointer-events:none;z-index:3;box-shadow:0 1px 4px rgba(0,0,0,.6); }
   .lb-nav{
     flex:none;width:42px;height:42px;display:flex;align-items:center;justify-content:center;
     font-size:26px;color:#7d8a94;cursor:pointer;border:1px solid #1e262c;user-select:none;
@@ -6448,12 +6453,25 @@ function flMediaKind(u){
   if(/^data:image/i.test(u)) return 'image';
   /* Telegram gönderi bağlantısı */
   if(flTelegramParts(u)) return 'telegram';
+  /* YouTube video: played in YouTube's own player (the file cannot be copied) */
+  if(flYtId(u)) return 'youtube';
   if(/^https?:\/\//i.test(u) && u.includes('#flvposter=')) return 'video';
   if(/\.(mp4|webm|ogg|ogv|mov|m4v)(\?|#|$)/i.test(u)) return 'video';
   if(/\.(jpe?g|png|gif|webp|avif|bmp|svg)(\?|#|$)/i.test(u)) return 'image';
   /* uzantısız bağlantı — görsel varsay, yüklenmezse yedeğe düşer */
   return 'image';
 }
+
+/* YT-v1 — YouTube videos in media lists: a thumbnail tile with ▶, YouTube's own player in the lightbox */
+function flYtId(u){
+  const m = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i.exec(String(u || '').trim());
+  return m ? m[1] : '';
+}
+function flYtThumb(u){ const id = flYtId(u); return id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : ''; }
+function flYtEmbed(u){ const id = flYtId(u); return id ? 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1' : ''; }
+/* the picture to show for a media entry in an <img>: a YouTube video shows its thumbnail */
+function flMediaThumb(m){ return flYtId(m) ? flYtThumb(m) : m; }
+const FL_YT_BADGE = '<i class="yt-badge" aria-hidden="true">▶</i>';
 
 /* t.me/kanal/123 → { channel, post, embed } */
 function flTelegramParts(u){
@@ -7022,22 +7040,39 @@ const FLink = (function(){
   }
 
   /* ---------------- YouTube ---------------- */
+  /* The video is added as YouTube's own link (played in YouTube's player on the site, its thumbnail on the cards);
+     the title and channel come from oEmbed, the upload date from the video page (oEmbed has no date). */
+  function ytDateFrom(html){
+    const pats = [/"uploadDate"\s*:\s*"(\d{4}-\d{2}-\d{2}[^"]*)"/, /itemprop="(?:uploadDate|datePublished)"\s+content="(\d{4}-\d{2}-\d{2}[^"]*)"/,
+                  /"publishDate"\s*:\s*"(\d{4}-\d{2}-\d{2}[^"]*)"/, /"datePublished"\s*:\s*"(\d{4}-\d{2}-\d{2}[^"]*)"/];
+    for(const re of pats){
+      const m = re.exec(html || '');
+      if(m){ const d = new Date(m[1].length === 10 ? m[1] + 'T12:00:00' : m[1]); if(!isNaN(d) && d.getTime() < Date.now() + 864e5) return d; }
+    }
+    return null;
+  }
   async function resolveYoutube(p){
     const res = base('youtube', p.url);
     res.canonical = 'https://www.youtube.com/watch?v=' + p.id;
-    res.media = [{ kind:'image', url:'https://i.ytimg.com/vi/' + p.id + '/hqdefault.jpg' }];
-    try {
-      const j = await getJson('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(res.canonical),
-        { deadline: Date.now() + 10000, directMs: 5000, proxyMs: 6000 });
+    res.media = [{ kind:'video', url:res.canonical }];
+    const [oe, page] = await Promise.allSettled([
+      getJson('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(res.canonical),
+        { deadline: Date.now() + 10000, directMs: 5000, proxyMs: 6000 }),
+      getAny(res.canonical + '&hl=en&gl=US&has_verified=1', 'text',
+        { deadline: Date.now() + 16000, directMs: 4000, proxyMs: 9000, validate: t=> !!ytDateFrom(t) })
+    ]);
+    if(oe.status === 'fulfilled' && oe.value){
+      const j = oe.value;
       if(j.title){ res.title = j.title; res.text = j.title; }
       if(j.author_name){ res.author.name = j.author_name; res.author.handle = j.author_name; }
-      if(isHttp(j.thumbnail_url)) res.media = [{ kind:'image', url:j.thumbnail_url }];
       res.via = 'YouTube oEmbed';
-    } catch(e){
+    } else {
       res.partial = true;
-      res.notes.push('Could not read the title (' + ((e && e.message) || 'failed') + ') — thumbnail only.');
+      res.notes.push('Could not read the title (' + ((oe.reason && oe.reason.message) || 'failed') + ').');
     }
-    res.notes.push('YouTube: only the thumbnail is saved; the video stays linked as the source.');
+    if(page.status === 'fulfilled') res.date = ytDateFrom(page.value);
+    if(!res.date) res.notes.push('YouTube: the upload date could not be read — enter it by hand.');
+    res.notes.push('YouTube: the video plays in YouTube\'s own player on the site (it cannot be copied); its thumbnail shows on the cards.');
     return res;
   }
 
@@ -12100,7 +12135,7 @@ function popupHtml(ev, k){
           if(kd === 'telegram') return `<span class="pm tg-mini" data-evmi="${k}">${flTgTileInner(m)}</span>`;
           return kd === 'video'
             ? `<span class="pm" data-evmi="${k}"><video ${flVideoAttrs(m)} muted></video></span>`
-            : `<span class="pm" data-evmi="${k}"><img src="${safeUrl(m)}" alt=""></span>`;
+            : `<span class="pm${kd === 'youtube' ? ' vid' : ''}" data-evmi="${k}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${kd === 'youtube' ? FL_YT_BADGE : ''}</span>`;
         }).join('')
       }${ev.media.length > 4 ? `<span class="pm more">+${ev.media.length-4}</span>` : ''}</div>` : ''}
       ${(ev.mainSrc || gsrc || (ev.extraSrc||[]).length) ? `<div class="popup-srcs">
@@ -12469,7 +12504,7 @@ function eventCardHTML(ev){
           ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
           : kind === 'video'
             ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
-            : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
+            : `<img data-src="${safeUrl(flMediaThumb(m))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">${kind === 'youtube' ? FL_YT_BADGE : ''}`;
         return `<span class="evm ${kind==='telegram'?'tg-embed':kind==='video'?'evm-v':''}" data-evm="${k}">${inner}<span class="evm-vig"></span></span>`;
       }).join('')}${evMed.length>6 ? `<span class="evm-more">+${evMed.length-6}</span>` : ''}</div>`
     : '';
@@ -16003,8 +16038,8 @@ function renderDeskFeed(){
     const mKind = m0 ? flMediaKind(m0) : 'none';
     const mediaHtml = mKind === 'video'
       ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" ${flVideoAttrs(m0)} muted preload="metadata" playsinline></video><span class="desk-play-badge"></span></div>`
-      : mKind === 'image'
-        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(m0))}" alt="" loading="lazy"></div>`
+      : mKind === 'image' || mKind === 'youtube'
+        ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(flMediaThumb(m0)))}" alt="" loading="lazy">${mKind === 'youtube' ? '<span class="desk-play-badge"></span>' : ''}</div>`
         : mKind === 'telegram'
           ? `<div class="desk-media-wrap tg-host" data-tg-url="${esc(m0)}"></div>` : '';
     const avatarUrl = (d.avatar) ? d.avatar : '';
@@ -21862,7 +21897,7 @@ function renderAmbMap(rows){
               if(k === 'telegram') return `<span class="pm tg-mini" data-mi="${i}">${flTgTileInner(m)}</span>`;
               return k === 'video'
                 ? `<span class="pm vid" data-mi="${i}"><video ${flVideoAttrs(m)} muted></video><i>▶</i></span>`
-                : `<span class="pm" data-mi="${i}"><img src="${safeUrl(m)}" alt=""></span>`;
+                : `<span class="pm${k === 'youtube' ? ' vid' : ''}" data-mi="${i}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${k === 'youtube' ? FL_YT_BADGE : ''}</span>`;
             }).join('')
           }${d.media.length > 4 ? `<span class="pm more">+${d.media.length-4}</span>` : ''}</div>` : ''}
           ${d.note ? `<div class="pop-note">${escRich(d.note)}</div>` : ''}
@@ -21907,7 +21942,7 @@ function renderAmbList(rows){
         ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
         : kind === 'video'
           ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
-          : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
+          : `<img data-src="${safeUrl(flMediaThumb(m))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">${kind === 'youtube' ? FL_YT_BADGE : ''}`;
       return `<span class="rm ${kind==='telegram'?'tg-embed':''}" data-rm="${i}">${inner}<span class="rm-vig"></span></span>`;
     }).join('') + (med.length > 4 ? `<span class="rm-more">+${med.length-4}</span>` : '');
     return `
@@ -23808,7 +23843,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
             + '<span class="edt-x" data-tx="' + i + '">✕ remove this post</span></div>'
             + '<textarea data-tt="' + i + '" spellcheck="false">' + edEsc(t.text) + '</textarea>'
             + '<div class="ed-media">' + (t.media || []).map((m, j)=> '<div class="edm">'
-              + (flMediaKind(m) === 'video' ? '<video ' + flVideoAttrs(m) + ' muted></video>' : '<img src="' + safeUrl(m) + '" alt="" loading="lazy">')
+              + (flMediaKind(m) === 'video' ? '<video ' + flVideoAttrs(m) + ' muted></video>' : '<img src="' + safeUrl(flMediaThumb(m)) + '" alt="" loading="lazy">' + (flYtId(m) ? FL_YT_BADGE : ''))
               + '<span class="edm-x" data-tm="' + i + ':' + j + '">✕</span><span class="edm-n">' + (j + 1) + '</span></div>').join('') + '</div></div>').join('');
         host.querySelectorAll('[data-tt]').forEach(ta=> ta.addEventListener('input', ()=>{ if(edThread[+ta.dataset.tt]) edThread[+ta.dataset.tt].text = ta.value; }));
         host.querySelectorAll('[data-tx]').forEach(b=> b.addEventListener('click', ()=>{ edThread.splice(+b.dataset.tx, 1); draw(); }));
@@ -24593,7 +24628,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function edImageHtml(url){
     const pending = edTgPending.has(url);
     const attrs = pending ? ' data-archive="' + esc(url) + '" alt="TG"' : ' alt=""';
-    return '<img src="' + esc(safeUrl(edTgPending.get(url) || url)) + '"' + attrs + '>';
+    return '<img src="' + esc(safeUrl(edTgPending.get(url) || flMediaThumb(url))) + '"' + attrs + '>' + (flYtId(url) ? FL_YT_BADGE : '');
   }
   async function edGeoImage(res, m){
     if(['x','youtube','media'].includes(res.platform)) return m.url;
@@ -27442,7 +27477,7 @@ function lbRenderGeo(){
     const base = off; off += l.photos.length;
     const ph = l.photos.map((m,i)=>
       `<span class="lt ${lbIdx === base + i ? 'on' : ''}" data-gi="${base + i}">${
-        flMediaKind(m) === 'video' ? `<video ${flVideoAttrs(m)} muted></video>` : `<img src="${safeUrl(m)}" alt="">`}</span>`).join('');
+        flMediaKind(m) === 'video' ? `<video ${flVideoAttrs(m)} muted></video>` : `<img src="${safeUrl(flMediaThumb(m))}" alt="">${flYtId(m) ? FL_YT_BADGE : ''}`}</span>`).join('');
     const phHtml = ph
       ? ph + (l.auto && !l.stored ? '<div class="lg-note">PHOTOS FROM THE GEOLOCATION POST</div>' : '')
       : l.busy ? '<div class="lg-empty">Fetching photos from the geolocation post…</div>'
@@ -27479,6 +27514,8 @@ function lbRender(){
     ? '<div class="lb-empty">NO MEDIA ATTACHED</div>'
     : kind === 'telegram'
       ? `<div class="lb-tg tg-host" data-tg-url="${safeUrl(cur)}"></div>`
+      : kind === 'youtube'
+        ? `<iframe class="lb-yt" src="${esc(flYtEmbed(cur))}" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
       : kind === 'video'
         ? `<video ${flVideoAttrs(cur)} controls autoplay loop></video>`
         : `<img src="${safeUrl(cur)}" alt="">`;
@@ -27523,7 +27560,7 @@ function lbRender(){
     `<span class="lt ${i===lbIdx?'on':''} ${flMediaKind(m)==='telegram'?'tg-mini':''}" data-li="${i}">${
       flMediaKind(m)==='telegram' ? flTgTileInner(m)
         : flMediaKind(m)==='video' ? `<video ${flVideoAttrs(m)} muted></video>`
-        : `<img src="${safeUrl(m)}" alt="">`}</span>`).join('');
+        : `<img src="${safeUrl(flMediaThumb(m))}" alt="">${flYtId(m) ? FL_YT_BADGE : ''}`}</span>`).join('');
   document.getElementById('lb-thumbs').querySelectorAll('[data-li]').forEach(el=>
     el.addEventListener('click', ()=>{ lbIdx = +el.dataset.li; lbRender(); }));
 
@@ -27616,7 +27653,7 @@ function fsCardHtml(ev){
           ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
           : kind === 'video'
             ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="metadata" onerror="this.parentElement.classList.add('media-bad')"></video>`
-            : `<img data-src="${safeUrl(m)}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">`;
+            : `<img data-src="${safeUrl(flMediaThumb(m))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">${kind === 'youtube' ? FL_YT_BADGE : ''}`;
         return `<span class="evm ${kind==='telegram'?'tg-embed':kind==='video'?'evm-v':''}" data-evm="${k}">${inner}<span class="evm-vig"></span></span>`;
       }).join('')}${evMed.length>6 ? `<span class="evm-more">+${evMed.length-6}</span>` : ''}</div>`
     : '';
@@ -27953,7 +27990,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261213-1500';
+  var BUILD = '20261213-1610';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
