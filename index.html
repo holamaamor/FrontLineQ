@@ -2177,6 +2177,9 @@
   .ts-pill:hover{color:var(--text);border-color:var(--gold);}
   .ts-pill.active{background:var(--gold);color:var(--bg);border-color:var(--gold);}
   .ts-pill.loading{ opacity:.5;pointer-events:none; }
+  /* KLEN-v1: front-line source switch at the top of the MAP panel */
+  .zone-src-pills{ max-height:none;overflow:visible;margin-bottom:4px; }
+  .ts-sublabel{ font-family:'Bebas Neue',sans-serif;font-size:11px;letter-spacing:2px;color:var(--text-dim);margin-top:12px; }
 
   /* TRETY teması başlık/akış/harita kuralları aşağıdadır (TRETY // III KORPUS). */
   #panel-header{position:relative;overflow:hidden;}
@@ -5006,9 +5009,14 @@
         <div class="ts-mini-btn" id="map-mode-mini-btn">MAP</div>
         <div class="ts-body">
           <div class="ts-header" id="map-mode-toggle">
-            <span class="ts-label">BASEMAP</span>
+            <span class="ts-label">FRONT LINE</span>
             <span class="ts-arrow">▲</span>
           </div>
+          <div class="ts-pills zone-src-pills" id="zone-src-pills">
+            <div class="ts-pill active" data-zone-src="deepstate" title="DeepStateMAP (default)">DEEPSTATE</div>
+            <div class="ts-pill" data-zone-src="klen" title="KLEN public map @Delibertate">KLEN</div>
+          </div>
+          <div class="ts-sublabel">BASEMAP</div>
           <div class="ts-pills" id="map-mode-pills">
             <div class="ts-pill" data-map-mode="night">NIGHT</div>
             <div class="ts-pill" data-map-mode="white">WHITE</div>
@@ -12043,6 +12051,48 @@ const deepstateZonesLayer = L.geoJSON(DEEPSTATE_ZONES, {
   attribution: '<a href="https://deepstatemap.live/" target="_blank" rel="noopener">DeepStateMAP</a>',
 }).addTo(map);
 
+/* KLEN-v1 — second front-line source: the control zones of the KLEN public map @Delibertate
+   (klen/zones.json in the data repository, refreshed every 3 hours by a GitHub job).
+   The site always opens on DeepState; the MAP panel switches. Loaded only when first chosen. */
+let zoneSrc = 'deepstate', klenZonesLayer = null, klenLoading = null;
+function klenLayerLoad(){
+  if(klenZonesLayer) return Promise.resolve(klenZonesLayer);
+  if(klenLoading) return klenLoading;
+  klenLoading = flFetchJson('klen/zones.json').then(fc=>{
+    const when = fc && fc.updated ? ' (updated ' + String(fc.updated).slice(0, 10) + ')' : '';
+    klenZonesLayer = L.geoJSON(fc, {
+      /* fill only, like the DeepState layer: KLEN's map is cut into pieces, and their outlines would show as seams */
+      style: f=> ({ stroke: false, fillColor: f.properties.fill || '#888', fillOpacity: f.properties.op ?? 0.3 }),
+      attribution: '<a href="' + ((fc && fc.url) || 'https://klen.website/map/delibertate') + '" target="_blank" rel="noopener">KLEN · @Delibertate</a>' + when,
+    });
+    return klenZonesLayer;
+  }).finally(()=>{ klenLoading = null; });
+  return klenLoading;
+}
+function activeZonesLayer(){ return zoneSrc === 'klen' ? klenZonesLayer : deepstateZonesLayer; }
+function setZoneSrc(src){
+  const pills = document.querySelectorAll('#zone-src-pills .ts-pill');
+  const mark = s=> pills.forEach(p=> p.classList.toggle('active', p.dataset.zoneSrc === s));
+  if(src === zoneSrc && (src === 'deepstate' || klenZonesLayer)) return mark(src);
+  if(src === 'klen'){
+    const pill = document.querySelector('#zone-src-pills [data-zone-src="klen"]');
+    pill && pill.classList.add('loading');
+    klenLayerLoad().then(layer=>{
+      zoneSrc = 'klen'; mark('klen');
+      map.removeLayer(deepstateZonesLayer);
+      if(zonesVisible) layer.addTo(map);
+    }).catch(err=>{
+      console.warn('[FL] KLEN map', err); mark(zoneSrc);
+      try { toast('KLEN map could not be loaded — still showing DeepState'); } catch(e){}
+    }).finally(()=> pill && pill.classList.remove('loading'));
+    return;
+  }
+  zoneSrc = 'deepstate'; mark('deepstate');
+  if(klenZonesLayer) map.removeLayer(klenZonesLayer);
+  if(zonesVisible) deepstateZonesLayer.addTo(map);
+}
+document.querySelectorAll('#zone-src-pills .ts-pill').forEach(p=> p.addEventListener('click', ()=> setZoneSrc(p.dataset.zoneSrc)));
+
 /* olayları kapsayacak biçimde kutuları ayarla */
 FRONTS.forEach(f=>{ if(!f._baseOutline) f._baseOutline = f.outline.map(p=> p.slice()); });
 (function initialFit(){
@@ -13142,7 +13192,8 @@ document.querySelectorAll('#tool-pills .ts-pill').forEach(p=>{
     }
     if(tool === 'zones'){
       zonesVisible = !zonesVisible;
-      if(zonesVisible) deepstateZonesLayer.addTo(map); else map.removeLayer(deepstateZonesLayer);
+      const zl = activeZonesLayer() || deepstateZonesLayer;
+      if(zonesVisible) zl.addTo(map); else map.removeLayer(zl);
       p.textContent = zonesVisible ? 'HIDE CONTROL ZONES' : 'SHOW CONTROL ZONES';
       return;
     }
@@ -27986,7 +28037,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261213-1610';
+  var BUILD = '20261214-1300';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
