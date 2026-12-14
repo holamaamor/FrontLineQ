@@ -9372,7 +9372,8 @@ function flApplyAuto(a){
   try {
     const ds = a.deepstate;
     if(ds && ds.zones && Array.isArray(ds.zones.features) && ds.zones.features.length){
-      DEEPSTATE_ZONES.features = ds.zones.features;
+      /* + DeepState's blue (liberated in the last two weeks) and green (liberated earlier) areas, rebuilt daily from the archive */
+      DEEPSTATE_ZONES.features = ds.zones.features.concat(ds.overlay && Array.isArray(ds.overlay.features) ? ds.overlay.features : []);
       try { if(typeof deepstateZonesLayer !== 'undefined' && deepstateZonesLayer){ deepstateZonesLayer.clearLayers(); deepstateZonesLayer.addData(DEEPSTATE_ZONES); } } catch(e){ /* katman henüz kurulmadı: kurulunca güncel veriyi alır */ }
       try { const l = document.getElementById('dsm-link'); if(l && ds.date) l.title = 'DeepStateMap.live — live front-line control-zone map (layer as of ' + ds.date + '; opens in a new tab)'; } catch(e){}
       did.push('deepstate');
@@ -28037,7 +28038,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261214-1300';
+  var BUILD = '20261214-1345';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
