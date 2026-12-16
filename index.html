@@ -3076,6 +3076,43 @@
   .fpub-app{ border-top:1px solid #1d262d;margin-top:14px;padding-top:10px; }
   .fpub-appv{ font-size:10px;line-height:1.6;color:#7d8a94;word-break:break-all;margin-bottom:6px; }
 
+  /* ---- PREVIEW-v1: live preview in the form + map peek ---- */
+  #editor.on.peek{ display:none; }
+  .ed-prev{ margin-bottom:4px; }
+  .edp-lab{ font-size:8.5px;letter-spacing:1.2px;color:#5e7a8c;margin:10px 0 5px; }
+  .edp-lab:first-child{ margin-top:0; }
+  .edp-card .event-card{ margin:0;cursor:default; }
+  .edp-amb{ border:1px solid #1e262c;background:#05080b; }
+  .edp-amb .amb-row{ cursor:default;border-bottom:none; }
+  .ed-form > .ed-hint{ font-size:8.5px;color:#5a6670;line-height:1.5; }
+  @media (min-width:861px){
+    /* the Ambargo row is drawn for the full-width list: show it as a miniature of that */
+    .edp-amb{ zoom:.52; }
+    .edp-amb .amb-row{ width:755px; }
+  }
+  .edp-pop.leaflet-popup{ position:relative;display:block;margin:0;width:max-content;max-width:100%;text-align:left; }
+  .edp-pop .leaflet-popup-content{ width:270px;max-width:100%; }
+  .edp-pop.amb .leaflet-popup-content-wrapper{ background:#0e1317;color:#dfe6ea;border:1px solid #5d6d78;padding:0;overflow:hidden; }
+  .edp-pop.amb .leaflet-popup-content{ width:290px;margin:0; }
+  .edp-none{ font-size:10px;color:#7d8a94;line-height:1.6;padding:9px 10px;border:1px dashed #2a343b; }
+  .edp-acts{ display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px; }
+  .edp-acts .ed-btn[disabled]{ opacity:.45;cursor:default;background:none;color:#7d8a94;border-color:#2a343b; }
+  .edp-note{ font-size:8.5px;color:#5a6670;line-height:1.5; }
+  #ed-peekbar{
+    position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:4150;display:none;
+    align-items:center;gap:10px;padding:8px 8px 8px 10px;max-width:calc(100vw - 20px);
+    background:#07090c;border:1px solid #3ea6ff;box-shadow:0 8px 28px rgba(0,0,0,.7);
+    font-family:'IBM Plex Mono',monospace;
+  }
+  #ed-peekbar.on{ display:flex; }
+  .epb-tag{ background:#3ea6ff;color:#04121e;padding:3px 9px;font-family:'Bebas Neue',sans-serif;font-size:13px;letter-spacing:2px;flex:none; }
+  .epb-txt{ font-size:9.5px;letter-spacing:.6px;color:#9aa8b2;line-height:1.4; }
+  #epb-back{
+    flex:none;padding:9px 13px;border:1px solid #3ea6ff;background:#3ea6ff;color:#04121e;cursor:pointer;
+    font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:1px;font-weight:600;
+  }
+  #epb-back:hover{ background:#6cbcff; }
+
   .ed-body{ flex:1;display:flex;overflow:hidden; }
   .ed-form{ width:430px;overflow-y:auto;padding:16px;border-right:1px solid #1e262c; }
   .ed-list{ flex:1;overflow-y:auto;padding:16px; }
@@ -3742,6 +3779,11 @@
     padding:14px;overflow:visible;
   }
   .ed-list{ padding:14px;overflow:visible; }
+  #ed-peekbar{ left:8px;right:8px;transform:none;bottom:max(10px, env(safe-area-inset-bottom));flex-wrap:wrap; }
+  .epb-txt{ flex:1;min-width:0;font-size:10px; }
+  #epb-back{ padding:12px 14px;font-size:11px; }
+  .edp-pop .leaflet-popup-content, .edp-pop.amb .leaflet-popup-content{ width:auto;max-width:100%; }
+  .ed-form > .ed-hint{ font-size:10px; }
 
   /* dokunmatik için büyük alanlar */
   .ed-f label{ font-size:10px;margin-bottom:5px; }
@@ -5540,12 +5582,19 @@
     <button class="ed-btn" id="ed-import">IMPORT</button>
     <input type="file" id="ed-import-file" accept=".json" hidden>
     <button class="ed-btn" id="ed-design">DESIGN MODE</button>
+    <button class="ed-btn" id="ed-peek" title="Look at the site's map without leaving the editor — the form stays as it is">◉ MAP</button>
     <button class="ed-btn danger" id="ed-close">EXIT</button>
   </div>
   <div class="ed-body">
     <div class="ed-form" id="ed-form"></div>
     <div class="ed-list" id="ed-list"></div>
   </div>
+</div>
+
+<div id="ed-peekbar">
+  <span class="epb-tag">EDITOR</span>
+  <span class="epb-txt" id="epb-txt">MAP VIEW · YOUR FORM IS KEPT</span>
+  <button type="button" id="epb-back">◂ BACK TO THE EDITOR</button>
 </div>
 
 <div id="fl-draw">
@@ -21908,51 +21957,56 @@ function ambDiamondIcon(color, active){
   });
 }
 
+/* PREVIEW-v1: the Ambargo map popup of one record — also drawn by the editor preview */
+function ambPopupHtml(d){
+  const t = AMB_TYPES[d.type] || AMB_TYPES.other || { color:'#8a8d96', label:String(d.type || '') };
+  const u = AMB_UNITS[d.unit] || { short:d.unit, label:d.unit };
+  const srcHtml = (d.sources||[]).slice(0,4).map((s,i)=>
+    `<a href="${safeUrl(s)}" target="_blank" rel="noopener">SOURCE ${i+1}</a>`
+  ).join('');
+  const info = [
+    ['UNIT',      u.short + (u.short !== u.label ? ' — ' + u.label : '')],
+    ['METHOD',    d.method || '—'],
+    ['WEAPON',    d.weapon || '—'],
+    ['OPERATION', (d.operation && d.operation !== 'Unnamed') ? d.operation : '—'],
+    ['DATE',      d.date || '—'],
+    ['COORDS',    d.coords ? d.coords[0].toFixed(5) + ', ' + d.coords[1].toFixed(5) : '—'],
+  ].map(([kk,vv]) => `<div class="pk">${esc(kk)}</div><div class="pv">${esc(vv)}</div>`).join('');
+  return `
+  <div class="amb-pop">
+    <div class="pop-stripe" style="background:${t.color}"></div>
+    <div class="pop-body">
+      <div class="pop-loc">${String(d.oblast || '').toUpperCase()}${d.loc && d.loc !== '—' ? ' · ' + d.loc.toUpperCase() : ''}</div>
+      <div class="pop-title">${esc(d.name)}</div>
+      <div class="pop-tags">
+        <span class="pop-type" style="color:${t.color};border-color:${t.color}">${t.label}</span>
+        <span class="pop-prec ${d.exact ? 'ok' : ''}">${d.exact ? 'EXACT GEOLOCATION' : 'APPROX · FACILITY LEVEL'}</span>
+      </div>
+      <div class="pop-grid">${info}</div>
+      ${(d.media && d.media.length) ? `<div class="pop-media">${
+        d.media.slice(0,4).map((m,i)=>{
+          const k = flMediaKind(m);
+          if(k === 'telegram') return `<span class="pm tg-mini" data-mi="${i}">${flTgTileInner(m)}</span>`;
+          return k === 'video'
+            ? `<span class="pm vid" data-mi="${i}"><video ${flVideoAttrs(m)} muted></video><i>▶</i></span>`
+            : `<span class="pm" data-mi="${i}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${k === 'youtube' ? FL_YT_BADGE : ''}</span>`;
+        }).join('')
+      }${d.media.length > 4 ? `<span class="pm more">+${d.media.length-4}</span>` : ''}</div>` : ''}
+      ${d.note ? `<div class="pop-note">${escRich(d.note)}</div>` : ''}
+      ${srcHtml ? `<div class="pop-src">${srcHtml}</div>` : ''}
+    </div>
+  </div>
+  `;
+}
+
 function renderAmbMap(rows){
   ambMarkers.forEach(m=> ambMap.removeLayer(m));
   ambMarkers = [];
   rows.forEach((d)=>{
     const t = AMB_TYPES[d.type];
-    const u = AMB_UNITS[d.unit] || { short:d.unit, label:d.unit };
     const mk = L.marker(d.coords, { icon: ambDiamondIcon(t.color, false) }).addTo(ambMap);
     mk._ambRec = d;
-    const srcHtml = (d.sources||[]).slice(0,4).map((s,i)=>
-      `<a href="${safeUrl(s)}" target="_blank" rel="noopener">SOURCE ${i+1}</a>`
-    ).join('');
-    const info = [
-      ['UNIT',      u.short + (u.short !== u.label ? ' — ' + u.label : '')],
-      ['METHOD',    d.method || '—'],
-      ['WEAPON',    d.weapon || '—'],
-      ['OPERATION', (d.operation && d.operation !== 'Unnamed') ? d.operation : '—'],
-      ['DATE',      d.date],
-      ['COORDS',    d.coords[0].toFixed(5) + ', ' + d.coords[1].toFixed(5)],
-    ].map(([kk,vv]) => `<div class="pk">${esc(kk)}</div><div class="pv">${esc(vv)}</div>`).join('');
-
-    mk.bindPopup(`
-      <div class="amb-pop">
-        <div class="pop-stripe" style="background:${t.color}"></div>
-        <div class="pop-body">
-          <div class="pop-loc">${d.oblast.toUpperCase()}${d.loc && d.loc !== '—' ? ' · ' + d.loc.toUpperCase() : ''}</div>
-          <div class="pop-title">${esc(d.name)}</div>
-          <div class="pop-tags">
-            <span class="pop-type" style="color:${t.color};border-color:${t.color}">${t.label}</span>
-            <span class="pop-prec ${d.exact ? 'ok' : ''}">${d.exact ? 'EXACT GEOLOCATION' : 'APPROX · FACILITY LEVEL'}</span>
-          </div>
-          <div class="pop-grid">${info}</div>
-          ${(d.media && d.media.length) ? `<div class="pop-media">${
-            d.media.slice(0,4).map((m,i)=>{
-              const k = flMediaKind(m);
-              if(k === 'telegram') return `<span class="pm tg-mini" data-mi="${i}">${flTgTileInner(m)}</span>`;
-              return k === 'video'
-                ? `<span class="pm vid" data-mi="${i}"><video ${flVideoAttrs(m)} muted></video><i>▶</i></span>`
-                : `<span class="pm" data-mi="${i}"><img src="${safeUrl(flMediaThumb(m))}" alt="">${k === 'youtube' ? FL_YT_BADGE : ''}</span>`;
-            }).join('')
-          }${d.media.length > 4 ? `<span class="pm more">+${d.media.length-4}</span>` : ''}</div>` : ''}
-          ${d.note ? `<div class="pop-note">${escRich(d.note)}</div>` : ''}
-          ${srcHtml ? `<div class="pop-src">${srcHtml}</div>` : ''}
-        </div>
-      </div>
-    `);
+    mk.bindPopup(ambPopupHtml(d));
     mk.on('click', ()=> highlightAmbCard(d));
     mk.on('popupopen', ev=>{
       const root = ev.popup && ev.popup.getElement ? ev.popup.getElement() : null;
@@ -21974,56 +22028,59 @@ function highlightAmbCard(d){
 const AMB_MONTH_FULL = { "01":"JANUARY","02":"FEBRUARY","03":"MARCH","04":"APRIL","05":"MAY","06":"JUNE",
   "07":"JULY","08":"AUGUST","09":"SEPTEMBER","10":"OCTOBER","11":"NOVEMBER","12":"DECEMBER" };
 
+/* PREVIEW-v1: one Ambargo list row — also drawn by the editor preview */
+function ambRowHtml(d){
+  const t = AMB_TYPES[d.type] || AMB_TYPES.other || { color:'#8a8d96', label:String(d.type || '') };
+  const [y,mo,day] = String(d.date || '').split('-');
+  const badge = (AMB_UNITS[d.unit]||{}).short || d.unit;
+  const isNA = d.unit === 'NA';
+  const med = d.media || [];
+  const mediaHtml = med.slice(0,4).map((m,i)=>{
+    const kind = flMediaKind(m);
+    const inner = kind === 'telegram'
+      ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
+      : kind === 'video'
+        ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
+        : `<img data-src="${safeUrl(flMediaThumb(m))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">${kind === 'youtube' ? FL_YT_BADGE : ''}`;
+    return `<span class="rm ${kind==='telegram'?'tg-embed':''}" data-rm="${i}">${inner}<span class="rm-vig"></span></span>`;
+  }).join('') + (med.length > 4 ? `<span class="rm-more">+${med.length-4}</span>` : '');
+  return `
+  <div class="amb-row" data-idx="${AMBARGO_DATA.indexOf(d)}">
+    <div class="amb-badge">
+      <div class="amb-badge-mark ${isNA?'na':''}">
+        <span class="amb-badge-em">${ambEmblem(d.unit)}</span>
+        <span class="amb-badge-txt">${badge}</span>
+      </div>
+    </div>
+    <div class="amb-body">
+      <div class="amb-oblast"><b>${d.oblast}</b> ${d.loc && d.loc!=="—" ? " · "+d.loc : ""}</div>
+      <div class="amb-name">${esc(d.name)}</div>
+      <div class="amb-method-row">
+        <div class="amb-ptr">PTR&nbsp;&nbsp;2.3<br>MET&nbsp;v3.128<br>R&nbsp;-&nbsp;7&nbsp;&nbsp;56.25</div>
+        <div class="amb-method">${esc(d.method)}</div>
+        ${d.weapon ? `<div class="amb-weapon">${esc(d.weapon)}</div>` : ''}
+        ${d.operation && d.operation !== 'Unnamed' ? `<div class="amb-op">OP · ${esc(d.operation)}</div>` : ''}
+        <div class="amb-cat"><i style="background:${t.color}"></i>${t.label}</div>
+        ${d.wb ? `<div class="amb-cat" style="color:${WB_STATUS[d.wb].color};">${WB_STATUS[d.wb].label}${d.area?' · '+d.area.toLocaleString('en-US')+' m²':''}</div>` : ''}
+      </div>
+    </div>
+    <div class="amb-rmedia">${mediaHtml}</div>
+    ${d.note ? `<div class="amb-rnote"><p>${escRich(d.note)}</p>${
+      (d.sources||[]).length ? `<div class="rn-src">${(d.sources||[]).slice(0,3).map((s,i)=>
+        `<a href="${safeUrl(s)}" target="_blank" rel="noopener">SOURCE ${i+1} ↗</a>`).join('')}</div>` : ''
+    }</div>` : ''}
+    <div class="amb-date">
+      <span class="amb-date-num">${day || ''}</span>
+      <span class="amb-date-mon">${AMB_MONTH_FULL[mo] || ''}<br><span style="font-size:11px;color:#4c5a63;">${y || ''}</span></span>
+    </div>
+  </div>`;
+}
+
 function renderAmbList(rows){
   const el = document.getElementById('amb-brief');
   const sorted = rows.slice().sort((a,b)=> b.date.localeCompare(a.date));
 
-  el.innerHTML = sorted.map(d=>{
-    const t = AMB_TYPES[d.type];
-    const [y,mo,day] = d.date.split('-');
-    const badge = (AMB_UNITS[d.unit]||{}).short || d.unit;
-    const isNA = d.unit === 'NA';
-    const med = d.media || [];
-    const mediaHtml = med.slice(0,4).map((m,i)=>{
-      const kind = flMediaKind(m);
-      const inner = kind === 'telegram'
-        ? `<span class="tg-host" data-tg-url="${safeUrl(m)}"></span>`
-        : kind === 'video'
-          ? `<video ${flVideoAttrs(m,true)} muted loop playsinline preload="none" onerror="this.parentElement.classList.add('media-bad')"></video>`
-          : `<img data-src="${safeUrl(flMediaThumb(m))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('media-bad')">${kind === 'youtube' ? FL_YT_BADGE : ''}`;
-      return `<span class="rm ${kind==='telegram'?'tg-embed':''}" data-rm="${i}">${inner}<span class="rm-vig"></span></span>`;
-    }).join('') + (med.length > 4 ? `<span class="rm-more">+${med.length-4}</span>` : '');
-    return `
-    <div class="amb-row" data-idx="${AMBARGO_DATA.indexOf(d)}">
-      <div class="amb-badge">
-        <div class="amb-badge-mark ${isNA?'na':''}">
-          <span class="amb-badge-em">${ambEmblem(d.unit)}</span>
-          <span class="amb-badge-txt">${badge}</span>
-        </div>
-      </div>
-      <div class="amb-body">
-        <div class="amb-oblast"><b>${d.oblast}</b> ${d.loc && d.loc!=="—" ? " · "+d.loc : ""}</div>
-        <div class="amb-name">${esc(d.name)}</div>
-        <div class="amb-method-row">
-          <div class="amb-ptr">PTR&nbsp;&nbsp;2.3<br>MET&nbsp;v3.128<br>R&nbsp;-&nbsp;7&nbsp;&nbsp;56.25</div>
-          <div class="amb-method">${esc(d.method)}</div>
-          ${d.weapon ? `<div class="amb-weapon">${esc(d.weapon)}</div>` : ''}
-          ${d.operation && d.operation !== 'Unnamed' ? `<div class="amb-op">OP · ${esc(d.operation)}</div>` : ''}
-          <div class="amb-cat"><i style="background:${t.color}"></i>${t.label}</div>
-          ${d.wb ? `<div class="amb-cat" style="color:${WB_STATUS[d.wb].color};">${WB_STATUS[d.wb].label}${d.area?' · '+d.area.toLocaleString('en-US')+' m²':''}</div>` : ''}
-        </div>
-      </div>
-      <div class="amb-rmedia">${mediaHtml}</div>
-      ${d.note ? `<div class="amb-rnote"><p>${escRich(d.note)}</p>${
-        (d.sources||[]).length ? `<div class="rn-src">${(d.sources||[]).slice(0,3).map((s,i)=>
-          `<a href="${safeUrl(s)}" target="_blank" rel="noopener">SOURCE ${i+1} ↗</a>`).join('')}</div>` : ''
-      }</div>` : ''}
-      <div class="amb-date">
-        <span class="amb-date-num">${day}</span>
-        <span class="amb-date-mon">${AMB_MONTH_FULL[mo]}<br><span style="font-size:11px;color:#4c5a63;">${y}</span></span>
-      </div>
-    </div>`;
-  }).join('') || '<div class="amb-empty">No records with these filters.</div>';
+  el.innerHTML = sorted.map(ambRowHtml).join('') || '<div class="amb-empty">No records with these filters.</div>';
 
   if(typeof flMountAllTelegram === 'function') flMountAllTelegram(el);
   el.querySelectorAll('.amb-row').forEach(row=>{
@@ -22966,6 +23023,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(edTab === 'frontline'){ edFrontline(); return; }
     if(edTab === 'areas'){ edAreas(); return; }
     edForm(); edList();
+    edPrevSig = ''; setTimeout(()=> edPreviewTick(true), 0);   /* PREVIEW-v1 */
   }
 
 
@@ -23601,6 +23659,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         const step = f.step ? ` step="${f.step}"` : '';
         return `<div class="ed-f">${lab}<input type="${t}"${step} data-k="${f.k}" value="${v}" placeholder="${f.ph||''}">${f.hint?`<div class="ed-hint">${f.hint}</div>`:''}</div>`;
       }).join('') + `
+      ${edHasPreview() ? `<div class="ed-sec">PREVIEW</div><div class="ed-prev" id="ed-preview"></div>` : ''}
       <div class="ed-sec">${s.en ? 'ACTION' : 'ACTION'}</div>
       <div style="display:flex;gap:6px;">
         <button class="ed-btn go" id="ed-save" style="flex:1;">${
@@ -24063,27 +24122,16 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(cx) cx.addEventListener('click', ()=>{ edEditIndex = null; buildEditor(); });
   }
 
-  function edSave(){
-    const s = ED_SCHEMA[edTab];
+  /* the form's typed values, by field key */
+  function edFormValues(){
     const v = {};
-    document.querySelectorAll('#ed-form [data-k]').forEach(i=> v[i.dataset.k] = i.value.trim());
-    const missing = s.fields.filter(f=> f.req && !v[f.k]).map(f=> f.l);
-    if(missing.length){ toast((s.en?'Missing field: ':'Eksik alan: ') + missing.join(', ')); return; }
-    const cf = s.fields.find(f=> f.type === 'coord');
-    if(cf && (cf.req || v[cf.k]) && !edCoord(v[cf.k])){
-      toast(s.en?'Could not read coordinates — e.g. 48.35, 37.19':'Koordinat okunamadı — ör: 48.35, 37.19'); return; }
-
-    /* GEOLOC-v1: every extra geolocation needs readable coordinates (it is a point on the map) */
-    const geoMore = [];
-    if(s.store === 'events'){
-      for(let i = 0; i < edGeoMore.length; i++){
-        const g = edGeoMore[i], c = edCoord(g.coord);
-        if(!c){ toast('Location ' + (i + 2) + ' has no readable coordinates — type them or remove it'); return; }
-        geoMore.push({ geo:c, src:g.src || '', media:(g.media || []).slice() });
-      }
-    }
-
-    edTakeOver(s);
+    document.querySelectorAll('#ed-form [data-k]').forEach(i=> v[i.dataset.k] = String(i.value || '').trim());
+    return v;
+  }
+  /* the record the form describes: build() + the media / geolocations / thread kept outside the inputs.
+     edSave stores it; the preview only draws it. geoMore: [{geo, src, media}] with readable coordinates. */
+  function edAssemble(s, v, geoMore){
+    geoMore = (geoMore || []).map(g=> ({ geo:g.geo, src:g.src || '', media:(g.media || []).slice() }));
     const rec = s.build(v);
     if(edMedia.length) rec.media = edMedia.slice();
     if(s.store === 'events' && edGeo.length) rec.geoMedia = edGeo.slice();   /* GEOLB-v1 */
@@ -24102,6 +24150,185 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         .filter(t=> t.text || t.media.length);
       if(th.length) rec.thread = th;
     }
+    return rec;
+  }
+
+  /* ===================================================================
+     PREVIEW-v1 — the record being written, drawn the way the site draws it
+     (Frontlines: panel card + map popup · Ambargo: list row + map popup), refreshed as
+     the form changes; and a look at the site's map without leaving the editor:
+     the editor is only hidden, the form and its media stay exactly as they are.
+     =================================================================== */
+  function edHasPreview(){ return edTab === 'events' || edTab === 'ambargo'; }
+  let edPrevSig = '', edPeekOn = false, edPeekLayers = [];
+
+  /* the form as a record, or null — never saves, never complains */
+  function edDraft(){
+    const s = ED_SCHEMA[edTab];
+    if(!s || !edHasPreview() || !document.querySelector('#ed-form [data-k]')) return null;
+    const v = edFormValues();
+    const geoMore = [];
+    if(s.store === 'events') edGeoMore.forEach(g=>{ const c = edCoord(g.coord); if(c) geoMore.push({ geo:c, src:g.src, media:g.media }); });
+    let rec;
+    try { rec = edAssemble(s, v, geoMore); } catch(e){ return null; }
+    if(s.store === 'events'){ if(!rec.title) rec.title = 'Title of the event'; }
+    else {
+      if(!rec.name) rec.name = 'Target name';
+      if(!rec.oblast) rec.oblast = 'Region';
+      if(!AMB_TYPES[rec.type]) rec.type = Object.keys(AMB_TYPES)[0];
+    }
+    return rec;
+  }
+  /* what the preview depends on — cheap: uploaded media (data: URIs) are not copied whole */
+  function edPrevSignature(){
+    const short = u=>{ u = String(u || ''); return u.length > 200 ? u.length + ':' + u.slice(0, 60) + u.slice(-60) : u; };
+    return edTab + '|' + JSON.stringify(edFormValues()) + '|' + edMedia.map(short).join(' ') + '|'
+      + edGeoMore.map(g=> g.coord + ' ' + (g.src || '')).join(' ');
+  }
+  function edPopBox(inner, amb){
+    return `<div class="edp-pop leaflet-popup${amb ? ' amb' : ''}"><div class="leaflet-popup-content-wrapper"><div class="leaflet-popup-content">${inner}</div></div></div>`;
+  }
+  function edPreviewRender(){
+    const box = document.getElementById('ed-preview');
+    if(!box) return;
+    const rec = edDraft();
+    if(!rec){ box.innerHTML = ''; return; }
+    let html, where;
+    if(edTab === 'events'){
+      const pts = evPoints(rec);
+      where = pts.length;
+      html = `<div class="edp-lab">FRONTLINES PANEL</div>
+        <div class="edp-card">${eventCardHTML(rec).replace('class="event-card"', 'class="event-card active"')}</div>
+        <div class="edp-lab">MAP POPUP</div>
+        ${pts.length ? edPopBox(popupHtml(rec, 0), false)
+                     : '<div class="edp-none">No coordinates — shown only in the panel, without a point on the map.</div>'}`;
+    } else {
+      where = !!rec.coords;
+      html = `<div class="edp-lab">AMBARGO LIST</div>
+        <div class="edp-amb">${ambRowHtml(rec).replace('class="amb-row"', 'class="amb-row' + ((rec.media || []).length ? ' expanded' : '') + '"')}</div>
+        <div class="edp-lab">MAP POPUP</div>
+        ${rec.coords ? edPopBox(ambPopupHtml(rec), true)
+                     : '<div class="edp-none">Type the coordinates to see the point on the map.</div>'}`;
+    }
+    box.innerHTML = html + `<div class="edp-acts">
+        <button type="button" class="ed-btn go" id="edp-map"${where ? '' : ' disabled'}>${where ? 'SHOW ON THE MAP ↗' : 'NO COORDINATES YET'}</button>
+        <span class="edp-note">Not saved yet — this is only how it will look.</span></div>`;
+    if(typeof flActivateMedia === 'function') flActivateMedia(box);
+    box.querySelectorAll('video').forEach(vd=>{ try { vd.pause(); } catch(e){} });   /* still frames — no autoplay while typing */
+    const lb = (k)=>{ if(typeof lbOpen !== 'function') return;
+      lbOpen(edTab === 'events' && typeof evToLbRecord === 'function' ? evToLbRecord(rec) : rec, k); };
+    box.querySelectorAll('[data-evm],[data-evmi],[data-rm],[data-mi]').forEach(t=> t.addEventListener('click', e=>{
+      e.stopPropagation(); lb(+(t.dataset.evm || t.dataset.evmi || t.dataset.rm || t.dataset.mi || 0)); }));
+    const b = box.querySelector('#edp-map');
+    if(b) b.addEventListener('click', ()=> edPeek(edDraft()));
+  }
+  function edPreviewTick(force){
+    const ed = document.getElementById('editor');
+    if(!ed || !ed.classList.contains('on') || edPeekOn || !document.getElementById('ed-preview')) return;
+    const sig = edPrevSignature();
+    if(!force && sig === edPrevSig) return;
+    edPrevSig = sig;
+    edPreviewRender();
+  }
+  setInterval(()=> edPreviewTick(false), 700);
+
+  /* ---- look at the map; the editor waits hidden ---- */
+  function edPeekClear(){
+    edPeekLayers.forEach(([m, l])=>{ try { m.removeLayer(l); } catch(e){} });
+    edPeekLayers = [];
+  }
+  function edPeek(rec){
+    const ed = document.getElementById('editor');
+    if(!ed) return;
+    edPeekClear();
+    const amb = edTab === 'ambargo';
+    /* still on the opening screen: open the site first, as its MAP button does */
+    const intro = document.getElementById('intro');
+    const introUp = !!(intro && intro.style.display !== 'none' && !intro.classList.contains('leaving'));
+    if(introUp){ const eb = document.getElementById('enter-map-btn'); if(eb) eb.click(); }
+    const tab = document.querySelector('.top-tab[data-view="' + (amb ? 'ambargo' : 'map') + '"]');
+    if(tab && !tab.classList.contains('active')) tab.click();
+    ed.classList.add('peek'); edPeekOn = true;
+    document.body.classList.add('ed-peeking');
+    const bar = document.getElementById('ed-peekbar');
+    if(bar){
+      bar.classList.add('on');
+      document.getElementById('epb-txt').textContent = rec
+        ? 'PREVIEW · NOT SAVED YET'
+        : 'MAP VIEW · YOUR FORM IS KEPT';
+    }
+    setTimeout(()=>{
+      if(amb && typeof initAmbMap === 'function' && !ambMap) initAmbMap();
+      const m = amb ? ambMap : (typeof map !== 'undefined' ? map : null);
+      if(!m) return;
+      m.invalidateSize();
+      if(amb){ const el = document.getElementById('amb-map'); if(el && el.scrollIntoView) el.scrollIntoView({ block:'center' }); }
+      if(!rec) return;
+      const add = (pt, icon, html, opts)=>{
+        /* room at the top for the map's own title box and buttons */
+        opts = Object.assign({ autoPanPaddingTopLeft:L.point(20, edIsMobile() ? 90 : 70), autoPanPaddingBottomRight:L.point(20, 70) }, opts || {});
+        const mk = L.marker(pt, { icon, zIndexOffset:2000 }).addTo(m).bindPopup(html, opts);
+        mk.on('popupopen', pe=>{
+          const root = pe.popup && pe.popup.getElement ? pe.popup.getElement() : null;
+          if(!root) return;
+          root.querySelectorAll('[data-evmi],[data-mi]').forEach(t=> t.addEventListener('click', ()=>{
+            if(typeof lbOpen === 'function') lbOpen(amb ? rec : evToLbRecord(rec), +(t.dataset.evmi || t.dataset.mi || 0)); }));
+        });
+        edPeekLayers.push([m, mk]);
+        return mk;
+      };
+      let first = null;
+      if(amb){
+        if(!rec.coords) return;
+        const t = AMB_TYPES[rec.type] || { color:'#c9a227' };
+        first = add(rec.coords, ambDiamondIcon(t.color, true), ambPopupHtml(rec));
+        m.setView(rec.coords, Math.max(m.getZoom(), 8));
+      } else {
+        const pts = evPoints(rec);
+        if(!pts.length) return;
+        pts.forEach((p, k)=>{
+          const mk = add(p, geoIcon(rec), popupHtml(rec, k), { closeButton:true, maxWidth:290, offset:[0,-6] });
+          if(!first) first = mk;
+        });
+        if(pts.length > 1) m.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom:12 });
+        else m.setView(pts[0], Math.max(m.getZoom(), 11));
+      }
+      if(first) setTimeout(()=> first.openPopup(), 250);
+    }, introUp ? 1150 : 150);
+  }
+  function edUnpeek(){
+    if(!edPeekOn) return;
+    edPeekClear();
+    edPeekOn = false;
+    const ed = document.getElementById('editor');
+    if(ed) ed.classList.remove('peek');
+    document.body.classList.remove('ed-peeking');
+    const bar = document.getElementById('ed-peekbar');
+    if(bar) bar.classList.remove('on');
+    edPreviewTick(true);
+  }
+
+  function edSave(){
+    const s = ED_SCHEMA[edTab];
+    const v = edFormValues();
+    const missing = s.fields.filter(f=> f.req && !v[f.k]).map(f=> f.l);
+    if(missing.length){ toast((s.en?'Missing field: ':'Eksik alan: ') + missing.join(', ')); return; }
+    const cf = s.fields.find(f=> f.type === 'coord');
+    if(cf && (cf.req || v[cf.k]) && !edCoord(v[cf.k])){
+      toast(s.en?'Could not read coordinates — e.g. 48.35, 37.19':'Koordinat okunamadı — ör: 48.35, 37.19'); return; }
+
+    /* GEOLOC-v1: every extra geolocation needs readable coordinates (it is a point on the map) */
+    const geoMore = [];
+    if(s.store === 'events'){
+      for(let i = 0; i < edGeoMore.length; i++){
+        const g = edGeoMore[i], c = edCoord(g.coord);
+        if(!c){ toast('Location ' + (i + 2) + ' has no readable coordinates — type them or remove it'); return; }
+        geoMore.push({ geo:c, src:g.src || '', media:(g.media || []).slice() });
+      }
+    }
+
+    edTakeOver(s);
+    const rec = edAssemble(s, v, geoMore);
 
     /* Tek kaynak: canlı dizi. Daha önce hem live hem arr'a eklendiği için
        her kayıt iki kez giriyordu — devralmadan sonra ikisi aynı dizi. */
@@ -25811,8 +26038,11 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(typeof exportHtml === 'function') exportHtml();
     else toast('Could not start the download');
   });
-  on('ed-close','click', closeEditor);
-  on('ed-design','click', ()=>{ closeEditor(); document.body.classList.add('admin-on'); });
+  on('ed-close','click', ()=>{ edUnpeek(); closeEditor(); });
+  on('ed-design','click', ()=>{ edUnpeek(); closeEditor(); document.body.classList.add('admin-on'); });
+  on('ed-peek','click', ()=> edPeek(null));                      /* PREVIEW-v1 */
+  on('epb-back','click', edUnpeek);
+  document.addEventListener('keydown', e=>{ if(e.key === 'Escape' && edPeekOn) edUnpeek(); });
 
   /* ---- mod seçimi ---- */
   on('mp-content','click', ()=>{
@@ -28038,7 +28268,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261214-1345';
+  var BUILD = '20261216-1130';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
