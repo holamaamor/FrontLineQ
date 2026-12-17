@@ -26349,6 +26349,13 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     edApplyResult(res, filled, mi);
     edLinkReport(res, filled, mi);
     if(opts.auto){
+      /* AUTOINBOX-v1: a source already on the site is not added again by AUTO — the card says where it is */
+      let dups = []; try { dups = edDupFind(res); } catch(e){}
+      if(dups.length){
+        FTg.markUsed(id);
+        return { dup: dups.slice(0, 3).map(x=> x.tab + ': “' + x.title.slice(0, 70) + '”' + (x.date ? ' (' + (flDateUS ? flDateUS(x.date) : x.date) + ')' : '')).join('; ')
+                      + (dups.length > 3 ? ' and ' + (dups.length - 3) + ' more' : '') };
+      }
       /* a post with no text still needs a title to be saved — the AI replaces this one with its own */
       const tl = document.querySelector('#ed-form [data-k="title"]');
       if(tl && !tl.value.trim())
@@ -26426,8 +26433,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const t = d.auto === 'done' ? '✓ AUTO saved it as an event — check it, then PUBLISH.'
       : d.auto === 'busy' ? 'AUTO · filling it in…'
       : d.auto === 'manual' ? 'AUTO left it in the form for you (you were typing there).'
-      : d.auto === 'failed' ? 'AUTO could not save it — press → EVENT and finish it by hand.' : '';
-    return (t ? `<div class="ed-tg-auto ${d.auto === 'done' ? 'ok' : d.auto === 'failed' ? 'bad' : ''}">${t}</div>` : '')
+      : d.auto === 'failed' ? 'AUTO could not save it — press → EVENT and finish it by hand.'
+      : d.auto === 'dup' ? '⚠ ALREADY ON THE SITE — ' + edEsc(d.dupOf || 'the same post is there') + '. AUTO did not add it again; press → EVENT to add it anyway.' : '';
+    return (t ? `<div class="ed-tg-auto ${d.auto === 'done' ? 'ok' : d.auto === 'failed' || d.auto === 'dup' ? 'bad' : ''}">${t}</div>` : '')
       + `<div class="ed-tg-ai ${edEsc(d.aiCls || '')}">${d.ai || ''}</div>`;
   }
   function edQWaiting(){ return FTg.drafts().filter(d=> !d.used && d.got && (!d.auto || d.auto === 'retry')); }
@@ -26496,6 +26504,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     let ok = false;
     try { ok = await edTgUse(d.id, 'events', { auto:true }); } catch(e){ ok = false; }
     edQMsg = '';
+    if(ok && ok.dup){
+      /* already on the site: nothing saved, the form is emptied again */
+      FTg.patchDraft(d.id, { auto:'dup', dupOf:ok.dup });
+      if(edTab === 'events' && edEditIndex === null) buildEditor();
+      edTgRender(); return;
+    }
     const formOk = edTab === 'events' && edEditIndex === null && !!document.querySelector('#ed-form [data-k="title"]');
     if(!ok || !formOk){
       /* left the EVENT form while it was being filled: try again later (three times at most) */
@@ -29019,7 +29033,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261217-2330';
+  var BUILD = '20261217-2345';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
