@@ -7454,7 +7454,7 @@ const FTrans = (function(){
     generationConfig:{ responseMimeType:'application/json', responseSchema:GEM_SCHEMA },
     safetySettings:GEM_SAFETY });
   const gemErr = (msg, kind, status)=>{ const e = new Error(msg); e.kind = kind; e.status = status || 0; return e; };
-  const scrub = (s, key)=>{ s = String(s || ''); if(key) s = s.split(key).join('…'); return s.replace(/AIza[0-9A-Za-z_-]{20,}/g, '…').replace(/\s+/g, ' ').slice(0, 200); };
+  const scrub = (s, key)=>{ s = String(s || ''); if(key) s = s.split(key).join('…'); return s.replace(/AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,}/g, '…').replace(/\s+/g, ' ').slice(0, 200); };
 
   function parseGem(j){
     const pf = j && j.promptFeedback;
@@ -24450,9 +24450,16 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   /* ---- çeviri ayarları (Gemini) ---- */
+  /* GEMKEY-v2: AI Studio issues "AQ.…" auth keys since May 2026 (with a dot), older keys are "AIza…".
+     A key copied on a phone can carry spaces, line breaks, invisible characters or quotes: drop them. */
+  function edGemClean(v){
+    return String(v || '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`“”‘’]/g, '');
+  }
+  const edGemOk = v=> /^[A-Za-z0-9._-]{20,}$/.test(v);
+
   function edGemPlaceholder(){
     /* anahtarın hiçbir parçası DOM'a yazılmaz (DOWNLOAD SITE DOM'u kopyalar) */
-    return FTrans.hasKey() ? 'key saved — paste a new one to replace' : 'Gemini API key (AIza…)';
+    return FTrans.hasKey() ? 'key saved — paste a new one to replace' : 'Gemini API key (AQ.… or AIza…)';
   }
   function edTrLabel(){
     const eng = FTrans.getEngine();
@@ -24479,9 +24486,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     g('ed-tr-engine').addEventListener('change', e=>{ FTrans.setEngine(e.target.value); refresh(); });
     g('ed-gem-model').addEventListener('change', e=>{ FTrans.setModel(e.target.value); refresh(); toast('Model: ' + FTrans.getModel()); });
     g('ed-gem-save').addEventListener('click', ()=>{
-      const v = g('ed-gem-key').value.trim();
+      const v = edGemClean(g('ed-gem-key').value);
       if(!v){ say('Paste your Gemini API key first.', 'warn'); return; }
-      if(!/^[A-Za-z0-9_-]{20,}$/.test(v)){ say('That does not look like a Gemini API key (letters, digits, - and _ only, no spaces).', 'warn'); return; }
+      if(!edGemOk(v)){ say('That does not look like a Gemini API key (it starts with AQ. or AIza and has only letters, digits, dots, - and _).', 'warn'); return; }
       FTrans.setKey(v); refresh();
       say('Key saved in this browser. Press TEST to check that it works.', 'ok'); toast('Gemini key saved');
     });
@@ -24489,8 +24496,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       FTrans.setKey(''); refresh(); say('Key removed from this browser.', 'ok');
     });
     g('ed-gem-test').addEventListener('click', async ()=>{
-      const typed = g('ed-gem-key').value.trim();
-      if(typed && /^[A-Za-z0-9_-]{20,}$/.test(typed)){ FTrans.setKey(typed); refresh(); }
+      const typed = edGemClean(g('ed-gem-key').value);
+      if(typed && edGemOk(typed)){ FTrans.setKey(typed); refresh(); }
       say('Testing Gemini…', 'busy');
       const r = await FTrans.testGemini();
       if(r.ok) say('Gemini works (' + r.model + '). Test sentence → "' + r.text + '"', 'ok');
@@ -28673,7 +28680,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261217-1730';
+  var BUILD = '20261217-1830';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
