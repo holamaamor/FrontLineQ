@@ -3749,6 +3749,21 @@
   .ed-tg-ai.bad{ border-left-color:#c0392b;color:#e8a7a0; }
   .ed-tg-ai.busy{ color:#7fbfee; }
   .ed-tg-d.used.autod{ opacity:.9; }
+  /* AUTOREADY-v1 */
+  .ed-rdy{ border:1px solid #2a4a63;background:#08111a;padding:10px;margin:10px 0 14px; }
+  .ed-rdy-h{ display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px;color:#3ea6ff; }
+  .ed-rdy-h b{ background:#3ea6ff;color:#04121e;font-family:'IBM Plex Mono',monospace;font-size:10px;padding:1px 6px;letter-spacing:0; }
+  .ed-rdy-h .ed-btn{ margin-left:auto;font-family:'IBM Plex Mono',monospace;letter-spacing:1px; }
+  .ed-rdy > .ed-hint{ font-size:9px;color:#7d8a94;line-height:1.55;margin:6px 0 2px; }
+  .ed-rdy-i{ display:flex;gap:9px;border:1px solid #1e262c;border-left:3px solid #4e9a51;background:#0b0f14;padding:8px;margin-top:7px; }
+  .ed-rdy-i.busy{ border-left-color:#3ea6ff; }
+  .ed-rdy-th{ flex:none;width:86px;height:58px;background:#111 center/cover no-repeat;border:1px solid #1e262c; }
+  .ed-rdy-th.none{ display:flex;align-items:center;justify-content:center;font-size:7.5px;color:#5a6670;letter-spacing:1px; }
+  .ed-rdy-b{ min-width:0;flex:1; }
+  .ed-rdy-b > b{ display:block;color:#fff;font-weight:normal;font-size:11px;line-height:1.45; }
+  .ed-rdy-b > span{ display:block;font-size:8.5px;color:#7d8a94;margin:3px 0 5px;line-height:1.5; }
+  .ed-rdy-b .ed-tg-acts button.go{ border-color:#3ea6ff;color:#3ea6ff; }
+  .ed-rdy-b .ed-tg-acts button.go:hover{ background:#3ea6ff;color:#04121e; }
   .ed-auto-b{ font-style:normal;font-size:8px;letter-spacing:1px;color:#04121e;background:#3ea6ff;padding:1px 5px;vertical-align:1px; }
 
   .ed-storage{
@@ -23117,7 +23132,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   function buildEditor(){
-    edMove = null; edFormTouched = false;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
+    edMove = null; edFormTouched = false; edEditReady = null;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
     edStorageInfo();
     const tabs = document.getElementById('ed-tabs');
     tabs.innerHTML = Object.entries(ED_SCHEMA).map(([k,s])=>
@@ -23656,9 +23671,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
 
   function edForm(){
     const s = ED_SCHEMA[edTab];
-    const cur = edEditIndex !== null ? (s.target()[edEditIndex] || {}) : {};
+    const cur = edEditIndex !== null ? (s.target()[edEditIndex] || {}) : (edEditReady || {});
     const val = k=>{
-      if(edEditIndex === null) return '';
+      if(edEditIndex === null && !edEditReady) return '';
       if(k === 'coord'){ const g = cur.coords||cur.geo; return g ? g[0]+', '+g[1] : ''; }
       if(k === 'src') return cur.link || (cur.sources||[])[0] || cur.sourceUrl || '';
       if(k === 'mainSrc') return cur.mainSrc || cur.sourceUrl || '';
@@ -23671,7 +23686,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       return cur[k] ?? '';
     };
     document.getElementById('ed-form').innerHTML =
-      edLinkHtml() + edTgHtml() +
+      edLinkHtml() + edTgHtml() + edReadyHtml() +
       s.fields.map(f=>{
         if(f.sec) return `<div class="ed-sec">${f.sec}</div>`;
         const v = String(val(f.k)).replace(/"/g,'&quot;');
@@ -23771,9 +23786,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       <div class="ed-sec">${s.en ? 'ACTION' : 'ACTION'}</div>
       <div style="display:flex;gap:6px;">
         <button class="ed-btn go" id="ed-save" style="flex:1;">${
+          edEditReady ? 'SAVE — KEEP IN READY' :
           s.en ? (edEditIndex!==null?'UPDATE':'SAVE & PUBLISH')
                : (edEditIndex!==null?'UPDATE':'SAVE & PUBLISH')}</button>
-        ${edEditIndex!==null?`<button class="ed-btn" id="ed-cancel">${s.en?'CANCEL':'CANCEL'}</button>`:''}
+        ${(edEditIndex!==null || edEditReady)?`<button class="ed-btn" id="ed-cancel">${s.en?'CANCEL':'CANCEL'}</button>`:''}
       </div>
       <div class="ed-hint" style="margin-top:8px;">
         ${s.en ? 'Changes go live immediately. <b>*</b> required field.'
@@ -24224,10 +24240,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       inp.addEventListener('blur', ()=> setTimeout(()=> box.classList.remove('on'), 120));
     });
 
-    edLinkBind(); edTgBind(); edTypeBind();
+    edLinkBind(); edTgBind(); edTypeBind(); edReadyBind();
     document.getElementById('ed-save').addEventListener('click', edSave);
     const cx = document.getElementById('ed-cancel');
-    if(cx) cx.addEventListener('click', ()=>{ edEditIndex = null; buildEditor(); });
+    if(cx) cx.addEventListener('click', ()=>{ edEditIndex = null; edEditReady = null; buildEditor(); });
   }
 
   /* the form's typed values, by field key */
@@ -24438,6 +24454,30 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       }
     }
 
+    /* AUTOREADY-v1: AUTO's record and an edited READY item stay in READY — not on the site */
+    if(edTab === 'events' && edEditIndex === null && (opts.pending || edEditReady)){
+      const rec = edAssemble(s, v, geoMore);
+      rec.title = edStripEmoji(String(rec.title || '')).replace(/\s+/g, ' ').trim() || rec.title;
+      const old = edEditReady;
+      if(old){
+        ['_auto', '_tg', '_add', '_ai'].forEach(k=>{ if(old[k] != null) rec[k] = old[k]; });
+        edAiStopFor(old);
+        const k = edReady.indexOf(old);
+        if(k >= 0) edReady[k] = rec; else edReady.unshift(rec);
+      } else {
+        rec._auto = rec._add = Date.now();
+        if(opts.tg) rec._tg = opts.tg;
+        edReady.unshift(rec);
+        edAiSaved(rec);
+        if(edAiJob && edAiJob.rec === rec) edAiJob.pending = true;
+      }
+      edReadySave();
+      edEditReady = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
+      toast(old ? 'Saved — it stays in READY TO PUBLISH' : 'AUTO: ready to publish — “' + String(rec.title || '').slice(0, 60) + '”', 4000);
+      buildEditor();
+      if(!opts.quiet) edScrollTop();
+      return rec;
+    }
     edTakeOver(s);
     const rec = edAssemble(s, v, geoMore);
     if(opts.auto && edEditIndex === null){ rec._auto = Date.now(); if(opts.tg) rec._tg = opts.tg; }
@@ -24494,6 +24534,34 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   let edMediaRedraw = null, edMediaAdd = null;   /* edForm'daki medya kutusunun kancaları */
   let edLinkBusy = false, edTgBusy = false, edTgState = null;
   let edTgUsing = 0, edMove = null, edFormTouched = false, edPristine = '';   /* AUTOINBOX-v1 */
+  /* AUTOREADY-v1: what AUTO prepared waits here, outside the site, until it is published by hand */
+  const ED_READY_K = 'flAutoReady';
+  let edReady = (()=>{ try { const a = JSON.parse(flkGet(ED_READY_K) || '[]'); return Array.isArray(a) ? a : []; } catch(e){ return []; } })();
+  let edEditReady = null;
+  const edAiActive = new Set();
+  function edReadySave(){
+    try { localStorage.setItem(ED_READY_K, JSON.stringify(edReady)); }
+    catch(e){ toast('The browser storage is full — the READY list could not be saved. Publish or discard some ready items.', 9000); }
+  }
+  /* AUTO events that builds 20261217-2330/2345 put straight into Frontlines, and that were not published since,
+     go back to READY — at page start, before anything can publish them */
+  let edReadyMigrated = 0;
+  (function edReadyMigrate(){
+    try {
+      const lastT = +FPub.load().lastT || 0;
+      const isNew = e=> e && e._auto && +e._auto > lastT;
+      const moved = Array.isArray(FL_USER.events) ? FL_USER.events.filter(isNew) : [];
+      if(!moved.length) return;
+      FL_USER.events = FL_USER.events.filter(e=> !isNew(e));
+      flSaveUser();
+      const keys = new Set(moved.map(e=> e._tg + '|' + e._auto));
+      try { for(let i = EVENTS.length - 1; i >= 0; i--){ const e = EVENTS[i]; if(e && e._auto && keys.has(e._tg + '|' + e._auto)) EVENTS.splice(i, 1); } } catch(e){}
+      moved.forEach(e=>{ if(!edReady.some(r=> r._tg === e._tg && r._auto === e._auto)) edReady.unshift(e); });
+      edReadySave();
+      edReadyMigrated = moved.length;
+      setTimeout(()=>{ try { ED_SCHEMA.events.refresh(); } catch(e){} }, 0);
+    } catch(e){}
+  })();
   let edAutoBusy = false;   /* true while the editor itself (not the user) writes a field */
   const edEsc = s=> String(s == null ? '' : s).replace(/[&<>"]/g, c=> ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
   const edPad = n=> String(n).padStart(2, '0');
@@ -25165,6 +25233,15 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     (res.media || []).forEach(m=> m && m.kind === 'video' && add(m.url, 'video'));
     if(!want.size) return [];
     const out = [], LAB = { events:'FRONTLINES', desk:'DESK', ambargo:'AMBARGO' };
+    /* AUTOREADY-v1: prepared but not yet published */
+    edReady.forEach(rec=>{
+      if(rec === edEditReady) return;
+      let txt = ''; try { txt = JSON.stringify(rec); } catch(e){ return; }
+      for(const u of (txt.match(/https?:\/\/[^"\s\\]+/g) || [])){
+        const k = edUrlKey(u);
+        if(k && want.has(k)){ out.push({ tab:'READY TO PUBLISH', title:String(rec.title || '(untitled)'), date:rec.date || '', what:want.get(k) }); break; }
+      }
+    });
     Object.keys(LAB).forEach(tab=>{
       const s = ED_SCHEMA[tab]; if(!s) return;
       let arr = []; try { arr = s.target() || []; } catch(e){}
@@ -25578,15 +25655,23 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   /* at most two AI jobs fetch videos and ask Gemini at once (memory on a phone, Gemini's per-minute quota) */
   let edAiRunning = 0;
   const edAiWaiters = [];
+  /* the AI stops working on a READY item the user opens, publishes or discards */
+  function edAiStopFor(rec){
+    edAiActive.forEach(j=>{ if(j.rec === rec) j.dead = true; });
+    if(edAiJob && edAiJob.rec === rec) edAiJob.dead = true;
+  }
+  const edAiBusyFor = rec=> Array.from(edAiActive).some(j=> j.rec === rec && !j.dead);
   async function edAiRun(job){
+    edAiActive.add(job);
     while(edAiRunning >= 2){
       edAiLine(job, 'AI · waiting for its turn (another post is being looked at)…', 'busy');
       await new Promise(r=> edAiWaiters.push(r));
-      if(!edAiLive(job)) return;
+      if(!edAiLive(job)){ edAiActive.delete(job); return; }
     }
     edAiRunning++;
+    edAiActive.add(job);
     try { return await edAiRun1(job); }
-    finally { edAiRunning--; edAiWaiters.splice(0).forEach(f=> f()); }
+    finally { edAiRunning--; edAiActive.delete(job); edAiWaiters.splice(0).forEach(f=> f()); edReadyRender(); }
   }
   async function edAiRun1(job){
     const { d, res, tab } = job;
@@ -25690,7 +25775,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     }
     /* saved before the answer came: the saved record gets what is still as the import left it */
     if(job.rec){
-      const s = ED_SCHEMA[job.tab], live = s.target(), rec = job.rec;
+      const s = ED_SCHEMA[job.tab], live = job.pending ? edReady : s.target(), rec = job.rec;
       const nm = String(rec.title || rec.name || '').slice(0, 60);
       if(live.indexOf(rec) < 0 || JSON.stringify(edAiRecVals(rec)) !== JSON.stringify(job.savedRec)){
         if(job.auto) edTgAiNote(job.d.id, 'AI answered, but the event was changed or moved meanwhile — left as it is.', 'warn');
@@ -25710,9 +25795,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         else toast('AI: nothing to change in “' + nm + '” (type ' + typeLabel + ').', 6000);
         return;
       }
-      FL_USER[s.store] = live.slice();
-      flSaveUser();
-      s.refresh();
+      if(job.pending){ rec._ai = 1; edReadySave(); edReadyRender(); }
+      else { FL_USER[s.store] = live.slice(); flSaveUser(); s.refresh(); }
       if(job.auto){
         edTgAiNote(job.d.id, '✓ AI filled ' + done.join(', ') + (plan.out.type ? ' — type <b>' + edEsc(typeLabel) + '</b>' : '')
           + (r.confidence === 'low' ? ' — <b>low confidence, check it</b>' : '') + '. AI ' + why, r.confidence === 'low' ? 'warn' : 'ok');
@@ -26049,7 +26133,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       <div class="ed-tg-text">${edEsc((d.text || '(no text)').slice(0, 220))}</div>
       ${edTgAutoLine(d)}
       <div class="ed-tg-acts">
-        ${d.auto === 'done' && edAutoEventOf(d.id, 'events') ? '<button data-tgopen="1">OPEN EVENT</button>' : '<button data-tguse="events">→ EVENT</button>'}<button data-tguse="desk">→ DESK</button><button data-tguse="ambargo">→ AMBARGO</button>
+        ${(d.auto === 'done' || d.auto === 'published') && edAutoEventOf(d.id, 'events') ? '<button data-tgopen="1">' + (edReady.some(e=> e._tg === d.id) ? 'EDIT' : 'OPEN EVENT') + '</button>' : '<button data-tguse="events">→ EVENT</button>'}<button data-tguse="desk">→ DESK</button><button data-tguse="ambargo">→ AMBARGO</button>
         <button class="del" data-tgdel="1">DISMISS</button>
       </div>
     </div>`;
@@ -26359,7 +26443,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       /* a post with no text still needs a title to be saved — the AI replaces this one with its own */
       const tl = document.querySelector('#ed-form [data-k="title"]');
       if(tl && !tl.value.trim())
-        tl.value = (d.videos.length ? 'Video' : d.photos.length ? 'Photo' : 'Post') + ' from ' + (d.from.title || (d.from.username ? '@' + d.from.username : 'Telegram'));
+        tl.value = (d.videos.length ? 'Video' : d.photos.length ? 'Photo' : 'Post') + ' from ' + (edStripEmoji(d.from.title || '').replace(/\s+/g, ' ').trim() || (d.from.username ? '@' + d.from.username : 'Telegram'));
     }
     FTg.markUsed(id);
     edTgRender();
@@ -26381,11 +26465,15 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   let edQBusy = false, edQPullT = 0, edQMsg = '';
 
   function edAutoEventOf(id, tab){
+    const rr = edReady.find(e=> e && e._tg === id);
+    if(rr) return { tab, rec:rr, ready:true };
     const rec = (ED_SCHEMA.events.target() || []).find(e=> e && e._auto && e._tg === id);
     return rec ? { tab, rec } : null;
   }
   function edAutoDrop(rec){
     if(!rec) return false;
+    const rk = edReady.indexOf(rec);
+    if(rk >= 0){ edAiStopFor(rec); edReady.splice(rk, 1); edReadySave(); edReadyRender(); return true; }
     const es = ED_SCHEMA.events;
     edTakeOver(es);
     const live = es.target();
@@ -26413,6 +26501,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function edAutoOpen(id){
     const m = edAutoEventOf(id, 'events');
     if(!m) return;
+    if(m.ready){ edReadyEdit(m.rec); return; }
     edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = []; edQuery = '';
     buildEditor();
     const i = ED_SCHEMA.events.target().indexOf(m.rec);
@@ -26430,7 +26519,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
   function edTgAutoLine(d){
     if(!d.auto && !d.ai) return '';
-    const t = d.auto === 'done' ? '✓ AUTO saved it as an event — check it, then PUBLISH.'
+    const inReady = d.auto === 'done' && edReady.some(e=> e._tg === d.id);
+    const t = d.auto === 'done' ? (inReady ? '✓ AUTO prepared it — it waits in READY TO PUBLISH below.' : '✓ AUTO prepared it.')
+      : d.auto === 'published' ? '✓ Published.' : d.auto === 'discarded' ? 'Discarded from READY.'
       : d.auto === 'busy' ? 'AUTO · filling it in…'
       : d.auto === 'manual' ? 'AUTO left it in the form for you (you were typing there).'
       : d.auto === 'failed' ? 'AUTO could not save it — press → EVENT and finish it by hand.'
@@ -26457,7 +26548,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(edQMsg) parts.push(edQMsg);
     else if(wait) parts.push(wait + ' post' + (wait > 1 ? 's' : '') + ' waiting' + (edTab !== 'events' ? ' — open FRONTLINES — EVENT' : !edQIdle() ? ' — paused while you use the form (save it or empty it)' : ''));
     if(ai) parts.push('AI working on ' + ai);
-    if(done && !wait && !ai && !edQMsg) parts.push('all caught up — ' + done + ' AUTO event' + (done > 1 ? 's' : '') + ' saved, PUBLISH when ready');
+    if(edReady.length && !wait && !ai && !edQMsg) parts.push('all caught up — ' + edReady.length + ' ready to publish (below)');
     return parts.length ? 'AUTO: ' + parts.join(' · ') : 'AUTO: waiting for new posts (checked every minute).';
   }
   function edQSay(){ const el = document.getElementById('ed-tg-autost'); if(el) el.textContent = edAutoOn() ? edQStatus() : ''; }
@@ -26466,7 +26557,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function edQIdle(){
     const ed = document.getElementById('editor');
     if(!ed || !ed.classList.contains('on') || ed.classList.contains('peek')) return false;
-    if(edTab !== 'events' || edEditIndex !== null || edTgUsing || edTgBusy || edLinkBusy) return false;
+    if(edTab !== 'events' || edEditIndex !== null || edEditReady || edTgUsing || edTgBusy || edLinkBusy) return false;
     if(edFormTouched && JSON.stringify(edFormValues()) !== edPristine) return false;   /* typed in it — unless it was emptied again */
     if(edMedia.length || edGeo.length || edGeoMore.length) return false;
     const a = document.activeElement;
@@ -26517,7 +26608,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       edTgRender(); return;
     }
     if(edFormTouched){ FTg.patchDraft(d.id, { auto:'manual' }); edTgRender(); return; }
-    const rec = edSave({ auto:true, quiet:true, tg:d.id });
+    /* EMOJI-v1 holds for AUTO too: no emoji in the title, whatever filled it */
+    const tl = document.querySelector('#ed-form [data-k="title"]');
+    if(tl) tl.value = edStripEmoji(tl.value).replace(/\s+/g, ' ').trim() || tl.value;
+    const rec = edSave({ auto:true, quiet:true, tg:d.id, pending:true });
     FTg.patchDraft(d.id, rec ? { auto:'done' } : { auto:'failed' });
     edTgRender();
   }
@@ -26529,6 +26623,11 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function edQResume(){
     if(edQResumed) return;
     edQResumed = true;
+    if(edReadyMigrated){
+      toast(edReadyMigrated + ' AUTO event' + (edReadyMigrated > 1 ? 's were' : ' was') + ' taken back out of Frontlines into READY TO PUBLISH — publish ' + (edReadyMigrated > 1 ? 'them' : 'it') + ' from there.', 9000);
+      edReadyMigrated = 0;
+      if(document.getElementById('ed-form')) buildEditor();
+    }
     FTg.drafts().forEach(d=>{
       if(d.auto === 'busy') FTg.patchDraft(d.id, d.used ? { auto:'failed' } : { auto:'retry' });
       if(d.auto !== 'done' || d.aiCls !== 'busy') return;
@@ -26537,7 +26636,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const rec = m.rec;
       const vals = { type:rec.type || '', title:rec.title || '', unit:rec.unit === '—' ? '' : (rec.unit || ''), front:rec.front || '',
                      sector:rec.sector === '—' ? '' : (rec.sector || ''), operation:rec.operation || '', coord:rec.geo ? rec.geo[0] + ', ' + rec.geo[1] : '' };
-      const job = { d, res:{ text:d.text || '' }, tab:'events', sel:null, auto:true, media:(rec.media || []).slice(), notes:[], how:'',
+      const job = { d, res:{ text:d.text || '' }, tab:'events', sel:null, auto:true, pending:!!m.ready, media:(rec.media || []).slice(), notes:[], how:'',
                     snap:Object.assign({}, vals), rec, savedVals:Object.assign({}, vals), savedRec:edAiRecVals(rec), typeTouched:false };
       edTgAiNote(d.id, 'AI · starting again (the page was reloaded)…', 'busy');
       edAiRun(job);
@@ -26589,6 +26688,109 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     finally { edTgPumpBusy = false; }
   }
   setInterval(edTgPump, 30000);
+
+  /* ===================================================================
+     AUTOREADY-v1 — READY TO PUBLISH: what AUTO prepared (AI-filled, media on GitHub) waits here, outside the
+     site. Nothing of it is in the Frontlines panel or in data.json until it is published from here:
+     PUBLISH (one) / PUBLISH ALL READY add it to Frontlines and send the site data to GitHub at once.
+     EDIT opens it in the form (saving keeps it in READY); → AMBARGO / → DESK move it; DISCARD drops it.
+     =================================================================== */
+  function edReadyItem(rec, i){
+    const busy = edAiBusyFor(rec);
+    const d = rec._tg ? FTg.drafts().find(x=> x.id === rec._tg) : null;
+    const m = (rec.media || []).find(Boolean) || '';
+    const thumb = m ? (flMediaKind(m) === 'video' ? flAutoPoster(String(m).split('#')[0]) : flMediaKind(m) === 'image' || flMediaKind(m) === 'youtube' ? flMediaThumb(m) : (typeof flTgPreview === 'function' ? flTgPreview(m) : '')) : '';
+    const meta = [flDateUS ? flDateUS(rec.date) : rec.date, (ED_FRONT_NAME[rec.front] || rec.front) + (rec.sector && rec.sector !== '—' ? ' · ' + rec.sector : ''),
+                  rec.type, rec.unit && rec.unit !== '—' ? rec.unit : '', rec.geo ? '📍' : 'no location'].filter(Boolean).map(edEsc).join(' · ');
+    const ai = d && d.ai ? `<div class="ed-tg-ai ${edEsc(d.aiCls || '')}">${d.ai}</div>` : '';
+    return `<div class="ed-rdy-i${busy ? ' busy' : ''}" data-rdy="${i}">
+      ${thumb ? `<div class="ed-rdy-th" style="background-image:url('${edEsc(flCssUrl ? flCssUrl(thumb) : thumb)}')"></div>` : '<div class="ed-rdy-th none">NO MEDIA</div>'}
+      <div class="ed-rdy-b">
+        <b>${edEsc(rec.title || '(untitled)')}</b>
+        <span>${meta}</span>
+        ${ai}
+        <div class="ed-tg-acts">
+          <button class="go" data-rpub="1">${busy ? 'PUBLISH AS IT IS' : 'PUBLISH'}</button><button data-redit="1">EDIT</button><button data-rmv="ambargo">→ AMBARGO</button><button data-rmv="desk">→ DESK</button><button class="del" data-rdel="1">DISCARD</button>
+        </div>
+      </div>
+    </div>`;
+  }
+  function edReadyHtml(){
+    if(edTab !== 'events' || (!edReady.length && !edAutoOn())) return '';
+    const done = edReady.filter(r=> !edAiBusyFor(r)).length;
+    return `<div class="ed-rdy" id="ed-rdy">
+      <div class="ed-rdy-h">READY TO PUBLISH <b>${edReady.length}</b>
+        ${done ? `<button class="ed-btn go" id="ed-rdy-all">PUBLISH ALL READY (${done})</button>` : ''}</div>
+      <div class="ed-hint">Prepared by AUTO — not on the site yet. PUBLISH adds an event to Frontlines and sends the site data to GitHub.${
+        edReady.length > done ? ' The AI is still working on ' + (edReady.length - done) + ' — PUBLISH ALL waits for those.' : ''}</div>
+      ${edReady.length ? edReady.map(edReadyItem).join('') : '<div class="ed-hint" style="margin-top:6px;">Nothing waiting.</div>'}
+    </div>`;
+  }
+  function edReadyRender(){
+    const box = document.getElementById('ed-rdy');
+    if(!box){ return; }
+    const tmp = document.createElement('div');
+    tmp.innerHTML = edReadyHtml();
+    const nb = tmp.firstElementChild;
+    if(nb){ box.replaceWith(nb); edReadyBind(); } else box.remove();
+  }
+  function edReadyBind(){
+    const box = document.getElementById('ed-rdy');
+    if(!box) return;
+    const recOf = el=> edReady[+el.closest('[data-rdy]').dataset.rdy];
+    box.querySelectorAll('[data-rpub]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edReadyPublish([r]); }));
+    box.querySelectorAll('[data-redit]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edReadyEdit(r); }));
+    box.querySelectorAll('[data-rmv]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edAutoMove(r, b.dataset.rmv); }));
+    box.querySelectorAll('[data-rdel]').forEach(b=> b.addEventListener('click', ()=>{
+      const r = recOf(b); if(!r) return;
+      edAutoDrop(r);
+      if(r._tg) FTg.patchDraft(r._tg, { auto:'discarded' });
+      edTgRender(); toast('Discarded — “' + String(r.title || '').slice(0, 50) + '”');
+    }));
+    const all = document.getElementById('ed-rdy-all');
+    if(all) all.addEventListener('click', ()=> edReadyPublish(edReady.filter(r=> !edAiBusyFor(r))));
+  }
+  function edReadyEdit(rec){
+    edAiStopFor(rec);
+    edTab = 'events'; edEditIndex = null;
+    buildEditor();
+    edEditReady = rec;
+    edMedia = (rec.media || []).slice();
+    edGeo = Array.isArray(rec.geoMedia) ? rec.geoMedia.slice() : [];
+    edGeoMore = Array.isArray(rec.geoMore) ? rec.geoMore.filter(g=> g && Array.isArray(g.geo)).map(g=> ({ src:g.src || '', coord:g.geo[0] + ', ' + g.geo[1], media:Array.isArray(g.media) ? g.media.slice() : [] })) : [];
+    edThread = [];
+    edForm(); edList();
+    edScrollTop();
+    setTimeout(()=>{ const t = document.querySelector('#ed-form [data-k="title"]'); if(t && t.scrollIntoView) t.scrollIntoView({ block:'center' }); }, 50);
+  }
+  let edReadyPubBusy = false;
+  async function edReadyPublish(list){
+    list = (list || []).filter(r=> edReady.includes(r));
+    if(!list.length || edReadyPubBusy) return;
+    edReadyPubBusy = true;
+    try {
+      const es = ED_SCHEMA.events;
+      edTakeOver(es);
+      const live = es.target(), now = Date.now();
+      list.forEach((rec, k)=>{
+        edAiStopFor(rec);
+        rec.title = edStripEmoji(String(rec.title || '')).replace(/\s+/g, ' ').trim() || rec.title;
+        rec._add = now + k;
+        delete rec._ai;
+        live.push(rec);
+        edReady.splice(edReady.indexOf(rec), 1);
+        if(rec._tg) FTg.patchDraft(rec._tg, { auto:'published' });
+      });
+      FL_USER.events = live.slice(); flSaveUser(); es.refresh();
+      edReadySave();
+      edReadyRender(); edList(); edTgRender();   /* the form is left as it is — it may hold your own work */
+      if(!FPub.hasToken()){ toast(list.length + ' added to Frontlines — add your GitHub token in PUBLISH to send it to the site.', 9000); return; }
+      toast('Publishing ' + list.length + ' event' + (list.length > 1 ? 's' : '') + '…', 4000);
+      const r = await FPub.publish();
+      if(r && r.ok) toast('✓ Published ' + list.length + ' event' + (list.length > 1 ? 's' : '') + ' — visitors see ' + (list.length > 1 ? 'them' : 'it') + ' in a few minutes.', 7000);
+      else toast('Added to Frontlines on this device, but sending to GitHub failed: ' + ((r && r.error) || 'error') + ' — press PUBLISH.', 12000);
+    } finally { edReadyPubBusy = false; }
+  }
 
   function edList(){
     const s = ED_SCHEMA[edTab];
@@ -29033,7 +29235,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261217-2345';
+  var BUILD = '20261218-0030';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
