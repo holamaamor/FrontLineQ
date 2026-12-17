@@ -3734,6 +3734,22 @@
   }
   .ed-tg-acts button:hover{ color:#fff;border-color:#3ea6ff; }
   .ed-tg-acts button.del:hover{ background:#c0392b;border-color:#c0392b; }
+  /* AUTOINBOX-v1 */
+  .ed-tg-autosw{ align-items:flex-start; }
+  .ed-tg-autosw span{ line-height:1.55; }
+  .ed-tg-autost{ font-size:9px;letter-spacing:.5px;color:#7fbfee;margin:2px 0 4px;line-height:1.5; }
+  .ed-tg-auto{ font-size:9px;color:#9aa8b2;margin:-2px 0 4px;line-height:1.5; }
+  .ed-tg-auto.ok{ color:#7cc47f; }
+  .ed-tg-auto.bad{ color:#e8a7a0; }
+  .ed-tg-ai{ font-size:9px;color:#9aa8b2;line-height:1.5;margin:0 0 7px;padding-left:7px;border-left:2px solid #3ea6ff; }
+  .ed-tg-ai:empty{ display:none; }
+  .ed-tg-ai b{ color:#dfe6ea; }
+  .ed-tg-ai.ok{ border-left-color:#4e9a51; }
+  .ed-tg-ai.warn{ border-left-color:#e0a93a; }
+  .ed-tg-ai.bad{ border-left-color:#c0392b;color:#e8a7a0; }
+  .ed-tg-ai.busy{ color:#7fbfee; }
+  .ed-tg-d.used.autod{ opacity:.9; }
+  .ed-auto-b{ font-style:normal;font-size:8px;letter-spacing:1px;color:#04121e;background:#3ea6ff;padding:1px 5px;vertical-align:1px; }
 
   .ed-storage{
     font-size:8.5px;letter-spacing:1px;color:#7d8a94;padding:0 8px;white-space:nowrap;
@@ -6724,8 +6740,24 @@ const FLink = (function(){
     if(!t) return '';
     const m = t.match(/^(.{20,}?[.!?…])(?:\s|$)/);
     let s = m ? m[1] : t;
-    if(s.length > max){ s = s.slice(0, max).replace(/\s+\S*$/, '') + '…'; }
+    if(s.length > max) s = cutTitle(s, max);
     return s;
+  }
+  /* TITLECUT-v1: a title too long for the field ends where a part of the sentence ends (a comma, colon, dash or
+     bracket), else at the last whole word — never mid-phrase, never with "…", never on a dangling "and / of / near"… */
+  const TITLE_TAIL = /(?:\s+(?:and|or|but|with|without|of|the|a|an|in|on|at|to|for|from|by|near|as|that|which|who|whose|while|after|before|during|into|onto|under|over|about|against|between|than|its|their|his|her|is|are|was|were|has|have|had|і|й|та|в|у|на|з|із|зі|до|по|за|під|біля|від|для|що|який|яка|які|и|во|с|со|к|от|при|про|что|который|которая|которые))+$/i;
+  function cutTitle(s, max){
+    s = String(s || '').replace(/\s+/g, ' ').trim();
+    max = max || 140;
+    if(s.length <= max) return s;
+    const head = s.slice(0, max + 1);
+    const re = /[,;:]\s|\s[–—-]\s|\s\(/g;
+    let m, best = -1;
+    while((m = re.exec(head))){ if(m.index >= Math.min(30, max * 0.4) && m.index <= max) best = m.index; }
+    let out = best > 0 ? s.slice(0, best) : head.replace(/\s+\S*$/, '');
+    for(let i = 0; i < 4; i++) out = out.replace(/[\s,;:–—\-(\/"“«]+$/, '').replace(TITLE_TAIL, '');
+    out = out.replace(/[\s,;:–—\-(\/"“«]+$/, '');
+    return out || head.replace(/\s+\S*$/, '');
   }
   /* metindeki / Google Maps bağlantısındaki koordinatı bul — makul bir bölge
      (Avrupa–Rusya) dışındaki sayı çiftleri yok sayılır */
@@ -7271,7 +7303,7 @@ const FLink = (function(){
     return b;
   }
 
-  return { parse, resolve, fetchImageBlob, fetchVideoBlob, extractCoords, titleFromText, isoLocal, snowflakeDate, platformLabel,
+  return { parse, resolve, fetchImageBlob, fetchVideoBlob, extractCoords, titleFromText, cutTitle, isoLocal, snowflakeDate, platformLabel,
            getJson, resolveThread:resolveXThread, tgPostLinks,
            proxies:{ get:getProxies, set:setProxies, defaults:DEFAULT_PROXIES },
            _t:{ fromFx, fromVx, fxPart, parseTelegramHtml, parseOg } };
@@ -7748,6 +7780,7 @@ const FTg = (function(){
   function saveDrafts(a){ flkSet(K.drafts, JSON.stringify(a.slice(-200))); }
   function removeDraft(id){ saveDrafts(drafts().filter(d=> d.id !== id)); }
   function markUsed(id){ saveDrafts(drafts().map(d=> d.id === id ? Object.assign({}, d, { used:true }) : d)); }
+  function patchDraft(id, o){ saveDrafts(drafts().map(d=> d.id === id ? Object.assign({}, d, o) : d)); }   /* AUTOINBOX-v1 */
   function clearUsed(){ saveDrafts(drafts().filter(d=> !d.used)); }
 
   /* ---- ileti → taslak ---- */
@@ -7870,7 +7903,7 @@ const FTg = (function(){
         d.photos.forEach(p=> { if(!same.photos.some(q=> q.id === p.id)) same.photos.push(p); });
         d.videos.forEach(v=> { if(!same.videos.some(q=> q.id === v.id)) same.videos.push(v); });
         if(!same.text && d.text) same.text = d.text;
-      } else if(!cur.some(x=> x.id === d.id)){ cur.push(d); added++; }
+      } else if(!cur.some(x=> x.id === d.id)){ d.got = Date.now(); cur.push(d); added++; }   /* got: when it reached this browser (AUTOINBOX-v1) */
     });
     saveDrafts(cur);
     return { added, ignored:seen - msgs.length, total:cur.length };
@@ -7885,7 +7918,7 @@ const FTg = (function(){
     return r.blob();
   }
 
-  return { token, owner, setToken, disconnect, connect, pull, drafts, removeDraft, markUsed, clearUsed, fileBlob,
+  return { token, owner, setToken, disconnect, connect, pull, drafts, removeDraft, markUsed, patchDraft, clearUsed, fileBlob,
            hasToken:()=> !!token(), botName:()=> flkGet(K.botName) || '', ownerName:()=> flkGet(K.ownerName) || '',
            _t:{ toDraft, groupMessages, fwdInfo, urlsOf } };
 })();
@@ -9822,7 +9855,15 @@ const FPub = (()=>{
     const w = r.ok && r.json && r.json.workflow_runs && r.json.workflow_runs[0];
     return w ? { status: w.status, conclusion: w.conclusion, url: w.html_url, created: w.created_at } : null;
   }
-  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, rawUrl, dispatch, lastRun, _t:{ toB64, payload } };
+  /* AUTOINBOX-v1: runs of a workflow that are not finished — GitHub keeps one waiting run per group, a newer request cancels it */
+  async function activeRuns(workflow){
+    const c = load();
+    const r = await api('GET', repoUrl(c) + '/actions/workflows/' + encodeURIComponent(workflow) + '/runs?per_page=10', c.token);
+    if(!r.ok || !r.json || !Array.isArray(r.json.workflow_runs)) return null;
+    const open = r.json.workflow_runs.filter(w=> w.status !== 'completed');
+    return { running: open.filter(w=> w.status === 'in_progress').length, waiting: open.filter(w=> w.status !== 'in_progress').length };
+  }
+  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, rawUrl, dispatch, lastRun, activeRuns, _t:{ toB64, payload } };
 })();
 
 /* PUBLISH paneli (editörden açılır) */
@@ -23076,6 +23117,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   function buildEditor(){
+    edMove = null; edFormTouched = false;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
     edStorageInfo();
     const tabs = document.getElementById('ed-tabs');
     tabs.innerHTML = Object.entries(ED_SCHEMA).map(([k,s])=>
@@ -23089,6 +23131,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(edTab === 'areas'){ edAreas(); return; }
     edForm(); edList();
     edPrevSig = ''; setTimeout(()=> edPreviewTick(true), 0);   /* PREVIEW-v1 */
+    try { edPristine = JSON.stringify(edFormValues()); } catch(e){ edPristine = ''; }   /* AUTOINBOX-v1: the empty form, to see when it is empty again */
   }
 
 
@@ -24373,27 +24416,31 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     edPreviewTick(true);
   }
 
-  function edSave(){
+  /* opts.auto: saved by the AUTO queue (AUTOINBOX-v1) — the record is marked _auto/_tg, the page does not scroll.
+     Returns the saved record, or null when something is missing. */
+  function edSave(opts){
+    opts = (opts && typeof opts === 'object' && !opts.type) ? opts : {};
     const s = ED_SCHEMA[edTab];
     const v = edFormValues();
     const missing = s.fields.filter(f=> f.req && !v[f.k]).map(f=> f.l);
-    if(missing.length){ toast((s.en?'Missing field: ':'Eksik alan: ') + missing.join(', ')); return; }
+    if(missing.length){ toast((s.en?'Missing field: ':'Eksik alan: ') + missing.join(', ')); return null; }
     const cf = s.fields.find(f=> f.type === 'coord');
     if(cf && (cf.req || v[cf.k]) && !edCoord(v[cf.k])){
-      toast(s.en?'Could not read coordinates — e.g. 48.35, 37.19':'Koordinat okunamadı — ör: 48.35, 37.19'); return; }
+      toast(s.en?'Could not read coordinates — e.g. 48.35, 37.19':'Koordinat okunamadı — ör: 48.35, 37.19'); return null; }
 
     /* GEOLOC-v1: every extra geolocation needs readable coordinates (it is a point on the map) */
     const geoMore = [];
     if(s.store === 'events'){
       for(let i = 0; i < edGeoMore.length; i++){
         const g = edGeoMore[i], c = edCoord(g.coord);
-        if(!c){ toast('Location ' + (i + 2) + ' has no readable coordinates — type them or remove it'); return; }
+        if(!c){ toast('Location ' + (i + 2) + ' has no readable coordinates — type them or remove it'); return null; }
         geoMore.push({ geo:c, src:g.src || '', media:(g.media || []).slice() });
       }
     }
 
     edTakeOver(s);
     const rec = edAssemble(s, v, geoMore);
+    if(opts.auto && edEditIndex === null){ rec._auto = Date.now(); if(opts.tg) rec._tg = opts.tg; }
 
     /* Tek kaynak: canlı dizi. Daha önce hem live hem arr'a eklendiği için
        her kayıt iki kez giriyordu — devralmadan sonra ikisi aynı dizi. */
@@ -24424,11 +24471,19 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     flSaveUser();
     s.refresh();
     const wasEdit = edEditIndex !== null;
+    /* AUTOINBOX-v1: a post moved from its AUTO event to Ambargo / Desk — the event goes once the new record is saved */
+    let moved = '';
+    if(edMove && !wasEdit && edMove.tab === edTab && edTab !== 'events') moved = edAutoDrop(edMove.rec) ? ' — its AUTO event was removed' : '';
+    edMove = null;
     edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
-    toast(s.en ? (wasEdit?'Updated':'Published') : (wasEdit?'Updated':'Published'));
+    if(opts.auto) toast('AUTO: event saved — “' + String(rec.title || '').slice(0, 60) + '”', 4000);
+    else toast((s.en ? (wasEdit?'Updated':'Published') : (wasEdit?'Updated':'Published')) + moved);
     buildEditor();
-    edScrollTop();   /* mobilde form ekranın üstüne dönsün */
-    if(!edIsMobile()){ const li = document.getElementById('ed-link-url'); if(li) li.focus(); }   /* sıradaki bağlantıyı hemen yapıştır */
+    if(!opts.quiet){
+      edScrollTop();   /* mobilde form ekranın üstüne dönsün */
+      if(!edIsMobile()){ const li = document.getElementById('ed-link-url'); if(li) li.focus(); }   /* sıradaki bağlantıyı hemen yapıştır */
+    }
+    return rec;
   }
 
   /* ===================================================================
@@ -24438,6 +24493,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
      =================================================================== */
   let edMediaRedraw = null, edMediaAdd = null;   /* edForm'daki medya kutusunun kancaları */
   let edLinkBusy = false, edTgBusy = false, edTgState = null;
+  let edTgUsing = 0, edMove = null, edFormTouched = false, edPristine = '';   /* AUTOINBOX-v1 */
   let edAutoBusy = false;   /* true while the editor itself (not the user) writes a field */
   const edEsc = s=> String(s == null ? '' : s).replace(/[&<>"]/g, c=> ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
   const edPad = n=> String(n).padStart(2, '0');
@@ -25316,6 +25372,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   const ED_AI_WAIT_MS = 12 * 60000;          /* how long to wait for the GitHub copy of the video */
 
   function edAiLine(job, html, cls){
+    if(job.auto) edTgAiNote(job.d.id, html, cls);          /* AUTOINBOX-v1: the inbox card says how far the AI is */
     if(!job.sel || !job.sel.isConnected) return;
     let el = job.sel.parentNode.querySelector('.ed-ai-type');
     if(!el){ el = document.createElement('div'); job.sel.parentNode.appendChild(el); }
@@ -25478,6 +25535,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           + 'Allowed types by group:\n' + list + '\n\n'
           + 'title: a short English headline, at most 14 words, in this site\'s style — who did what to what, and where when known. '
           + 'Examples: "3rd Assault Brigade destroyed a Russian T-72 near Kupiansk", "FPV drone hit Russian infantry near Pokrovsk", "Drones destroying an MT-LB that was towing a D-30". '
+          + 'It must be a complete headline that ends where its meaning ends — never cut off and never ending with "…". '
           + 'No emojis, hashtags, slogans or channel names; name a unit or a place only when the post or the footage names it.\n'
           + 'unit: the unit that filmed it or carried it out, exactly as named in the text or shown on screen (watermark, logo, caption), e.g. "47th Mechanized Brigade", "Magyar Birds"; empty when none is named or shown.\n'
           + 'place: the settlement or area where it happened, as named in the text or on screen; empty when none. '
@@ -25497,12 +25555,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   /* start for the form the inbox draft was just put into */
-  async function edAiStart(d, res, tab){
+  async function edAiStart(d, res, tab, auto){
     if(edAiJob && !edAiJob.rec) edAiJob.dead = true;     /* a job whose record is already saved keeps going */
     const sel = document.querySelector('#ed-form [data-k="type"]');
     if(!sel || sel.tagName !== 'SELECT' || (tab !== 'events' && tab !== 'ambargo')) return;
     /* snap: the form as the import left it — the AI only replaces what is still the same when its answer comes */
-    const job = edAiJob = { d, res, tab, sel, media:edMedia.slice(), notes:[], how:'', snap:edFormValues() };
+    const job = edAiJob = { d, res, tab, sel, auto:!!auto, media:edMedia.slice(), notes:[], how:'', snap:edFormValues() };
     if(!FTrans.hasKey()){
       job.needKey = true;
       edAiLine(job, 'AI: no Gemini key in this browser yet — paste it under “translation settings” (in QUICK ADD FROM LINK) and press SAVE: the AI then watches this post\'s video and fills the event in.', 'warn');
@@ -25517,7 +25575,20 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     job.needKey = false;
     edAiRun(job);
   }
+  /* at most two AI jobs fetch videos and ask Gemini at once (memory on a phone, Gemini's per-minute quota) */
+  let edAiRunning = 0;
+  const edAiWaiters = [];
   async function edAiRun(job){
+    while(edAiRunning >= 2){
+      edAiLine(job, 'AI · waiting for its turn (another post is being looked at)…', 'busy');
+      await new Promise(r=> edAiWaiters.push(r));
+      if(!edAiLive(job)) return;
+    }
+    edAiRunning++;
+    try { return await edAiRun1(job); }
+    finally { edAiRunning--; edAiWaiters.splice(0).forEach(f=> f()); }
+  }
+  async function edAiRun1(job){
     const { d, res, tab } = job;
     let r;
     try {
@@ -25535,7 +25606,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     } catch(e){
       if(job.dead || (e && e.message === 'stopped')) return;
       edAiLine(job, 'AI: ' + edEsc((e && e.message) || 'failed') + ' — fill the fields by hand.', 'bad');
-      if(job.rec) toast('AI could not fill “' + String(job.rec.title || job.rec.name || '').slice(0, 50) + '”: ' + ((e && e.message) || 'failed'), 8000);
+      if(job.rec && !job.auto) toast('AI could not fill “' + String(job.rec.title || job.rec.name || '').slice(0, 50) + '”: ' + ((e && e.message) || 'failed'), 8000);
       return;
     }
     job.done = true;
@@ -25551,7 +25622,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const same = k=> v(k) === String(snap[k] == null ? '' : snap[k]).trim();
     if(same('type') && !job.typeTouched) out.type = r.type;
     if(job.tab !== 'events') return { out, notes };
-    const title = edStripEmoji(String(r.title || '')).replace(/\s+/g, ' ').trim().replace(/^["“]|["”]$/g, '').slice(0, 160);
+    const title = FLink.cutTitle(edStripEmoji(String(r.title || '')).replace(/\s+/g, ' ').trim().replace(/^["“]|["”]$/g, '').replace(/\s*(?:…|\.\.\.)$/, ''), 160);
     if(title && same('title')) out.title = title;
     const ru = String(r.unit || '').trim();
     if(ru){
@@ -25593,7 +25664,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       + ': “' + edEsc(String(r.seen || '').slice(0, 160)) + '”';
     const conf = r.confidence === 'low' ? ' — <b>low confidence, check it</b>' : r.confidence === 'medium' ? ' (medium confidence)' : '';
     /* the form is still open */
-    if(job.sel.isConnected && edEditIndex === null && edTab === job.tab){
+    if(job.sel && job.sel.isConnected && edEditIndex === null && edTab === job.tab){
       job.typeTouched = job.sel.dataset.touched === '1';
       const plan = edAiPlan(job, r, edFormValues());
       const done = [];
@@ -25622,7 +25693,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const s = ED_SCHEMA[job.tab], live = s.target(), rec = job.rec;
       const nm = String(rec.title || rec.name || '').slice(0, 60);
       if(live.indexOf(rec) < 0 || JSON.stringify(edAiRecVals(rec)) !== JSON.stringify(job.savedRec)){
-        toast('AI answered for “' + nm + '”, but the record was changed meanwhile — left as it is.', 9000);
+        if(job.auto) edTgAiNote(job.d.id, 'AI answered, but the event was changed or moved meanwhile — left as it is.', 'warn');
+        else toast('AI answered for “' + nm + '”, but the record was changed meanwhile — left as it is.', 9000);
         return;
       }
       const plan = edAiPlan(job, r, job.savedVals);
@@ -25633,11 +25705,20 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         if(rec[k] === val) return;
         rec[k] = val; done.push(ED_AI_LABEL[k] || k);
       });
-      if(!done.length){ toast('AI: nothing to change in “' + nm + '” (type ' + typeLabel + ').', 6000); return; }
+      if(!done.length){
+        if(job.auto) edTgAiNote(job.d.id, '✓ AI: nothing to change (type ' + edEsc(typeLabel) + ').', 'ok');
+        else toast('AI: nothing to change in “' + nm + '” (type ' + typeLabel + ').', 6000);
+        return;
+      }
       FL_USER[s.store] = live.slice();
       flSaveUser();
       s.refresh();
-      toast('AI filled ' + done.join(', ') + ' of “' + String(rec.title || rec.name || '').slice(0, 60) + '”' + (plan.out.type ? ' — type ' + typeLabel : '')
+      if(job.auto){
+        edTgAiNote(job.d.id, '✓ AI filled ' + done.join(', ') + (plan.out.type ? ' — type <b>' + edEsc(typeLabel) + '</b>' : '')
+          + (r.confidence === 'low' ? ' — <b>low confidence, check it</b>' : '') + '. AI ' + why, r.confidence === 'low' ? 'warn' : 'ok');
+        if(document.getElementById('ed-list') && edTab === job.tab) edList();
+      }
+      else toast('AI filled ' + done.join(', ') + ' of “' + String(rec.title || rec.name || '').slice(0, 60) + '”' + (plan.out.type ? ' — type ' + typeLabel : '')
         + (r.confidence === 'low' ? ' (low confidence — check it)' : '') + '.', 10000);
     }
   }
@@ -25963,11 +26044,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const src = d.from.title || (d.from.username ? '@' + d.from.username : '') || 'your message';
     const media = [d.photos.length ? d.photos.length + ' photo' + (d.photos.length > 1 ? 's' : '') : '',
                    d.videos.length ? d.videos.length + ' video' + (d.videos.length > 1 ? 's' : '') : ''].filter(Boolean).join(', ');
-    return `<div class="ed-tg-d ${d.used ? 'used' : ''}" data-tg="${edEsc(d.id)}">
+    return `<div class="ed-tg-d ${d.used ? 'used' : ''}${d.auto === 'done' ? ' autod' : ''}" data-tg="${edEsc(d.id)}">
       <div class="ed-tg-top"><b>${edEsc(src)}</b><span>${edEsc(FLink.isoLocal(when))} ${edPad(when.getHours())}:${edPad(when.getMinutes())}${media ? ' · ' + media : ''}${d.link ? ' · public link' : ''}${d.used ? ' · used' : ''}</span></div>
       <div class="ed-tg-text">${edEsc((d.text || '(no text)').slice(0, 220))}</div>
+      ${edTgAutoLine(d)}
       <div class="ed-tg-acts">
-        <button data-tguse="events">→ EVENT</button><button data-tguse="desk">→ DESK</button><button data-tguse="ambargo">→ AMBARGO</button>
+        ${d.auto === 'done' && edAutoEventOf(d.id, 'events') ? '<button data-tgopen="1">OPEN EVENT</button>' : '<button data-tguse="events">→ EVENT</button>'}<button data-tguse="desk">→ DESK</button><button data-tguse="ambargo">→ AMBARGO</button>
         <button class="del" data-tgdel="1">DISMISS</button>
       </div>
     </div>`;
@@ -25991,6 +26073,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       body = `<div class="ed-hint">Bot <b>@${edEsc(FTg.botName() || '?')}</b> · ${paired
           ? 'paired with <b>' + edEsc(FTg.ownerName() || 'you') + '</b>'
           : '<b>not paired</b> — send /start to your bot in Telegram, then press CONNECT'}</div>
+        ${paired ? edTgAutoHtml(ds) : ''}
         <div class="ed-row" style="margin:6px 0;">
           ${paired ? '<button class="ed-btn go" id="ed-tg-pull">PULL NEW</button>' : '<button class="ed-btn go" id="ed-tg-connect">CONNECT</button>'}
           ${ds.some(d=> d.used) ? '<button class="ed-btn" id="ed-tg-clear">CLEAR USED</button>' : ''}
@@ -26030,6 +26113,14 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(q('ed-tg-clear')) q('ed-tg-clear').addEventListener('click', ()=>{ FTg.clearUsed(); edTgRender(); });
     box.querySelectorAll('[data-tguse]').forEach(b=> b.addEventListener('click', ()=> edTgUse(b.closest('[data-tg]').dataset.tg, b.dataset.tguse)));
     box.querySelectorAll('[data-tgdel]').forEach(b=> b.addEventListener('click', ()=>{ FTg.removeDraft(b.closest('[data-tg]').dataset.tg); edTgRender(); }));
+    /* AUTOINBOX-v1 */
+    box.querySelectorAll('[data-tgopen]').forEach(b=> b.addEventListener('click', ()=> edAutoOpen(b.closest('[data-tg]').dataset.tg)));
+    if(q('ed-tg-auto')) q('ed-tg-auto').addEventListener('change', e=>{ flkSet('flTgAuto', e.target.checked ? '1' : '0'); edTgRender(); if(e.target.checked) edQTick(true); });
+    if(q('ed-tg-autoold')) q('ed-tg-autoold').addEventListener('click', ()=>{
+      const now = Date.now();
+      FTg.drafts().filter(d=> !d.used && !d.got && !d.auto).forEach(d=> FTg.patchDraft(d.id, { got:now }));
+      edTgRender(); edQTick(true);
+    });
   }
 
   async function edTgConnect(){
@@ -26059,12 +26150,20 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     } catch(e){ edTgBusy = false; edTgSay('✕ ' + edEsc((e && e.message) || 'failed'), 'bad'); }
   }
 
-  /* taslağı seçili sekmenin formuna aktar */
-  async function edTgUse(id, tab){
+  /* taslağı seçili sekmenin formuna aktar
+     opts.auto: the AUTO queue (AUTOINBOX-v1) — no scrolling, media asked from GitHub in batches;
+     opts.moveFrom: an AUTO event this post is being moved out of (removed when the new record is saved) */
+  async function edTgUse(id, tab, opts){
+    edTgUsing++;
+    try { return await edTgUseRun(id, tab, opts || {}); } finally { edTgUsing--; }
+  }
+  async function edTgUseRun(id, tab, opts){
     const d = FTg.drafts().find(x=> x.id === id);
-    if(!d) return;
+    if(!d) return false;
     edTab = tab; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
-    buildEditor(); edScrollTop();
+    buildEditor();
+    if(!opts.auto) edScrollTop();
+    edMove = opts.moveFrom ? { tab, rec:opts.moveFrom } : (tab !== 'events' ? edAutoEventOf(id, tab) : null);
     const tab0 = edTab;
     const alive = ()=> edTab === tab0 && !!document.getElementById('ed-link-status');
     edLinkStatus('Preparing the draft…', 'busy');
@@ -26073,6 +26172,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       date:new Date(d.ts * 1000), notes:[], via:'Telegram inbox', partial:false, coords:FLink.extractCoords(d.text),
       author:{ name:d.from.title || '', handle:d.from.username ? '@' + d.from.username : '', avatar:'' }, media:[] };
 
+    if(edMove) res.notes.push('This post has an AUTO event — it is removed when you save the post here.');   /* AUTOINBOX-v1 */
     /* iletide bağlantı var ama ileti bir kanaldan iletilmediyse: ilk bağlantıyı da oku */
     if(!d.link && d.urls.length){
       edLinkStatus('Reading the link in your message…', 'busy');
@@ -26097,11 +26197,11 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       d.videos.forEach(v=>{ const mid = v.msg || single; if(mid && !items.some(x=> x.mid === mid && /mp4$/.test(x.path))) items.push({ mid, path: 'media/tg/m' + mid + '.mp4' }); });
       if(items.length){
         try {
-          edLinkStatus('Starting the GitHub job that copies the media…', 'busy');
-          await FPub.dispatch('tg-video.yml', { items: items.map(x=> x.mid + ':' + x.path).join(';') });
+          edLinkStatus(opts.auto ? 'Queuing the media for the GitHub job…' : 'Starting the GitHub job that copies the media…', 'busy');
+          await edTgMediaAsk(items, !opts.auto);   /* AUTOINBOX-v1: remembered, and asked again if a run is lost */
           items.forEach(x=>{ edMedia.push(FPub.rawUrl(x.path)); mi.added++; if(/\.mp4$/.test(x.path)) mi.videos++; });
           mi.ghLater = items.length;
-          edTgWatch(items[0].path, Date.now());
+          if(!opts.auto) edTgWatch(items[0].path, Date.now());
           serverDone = true;
         } catch(e){ res.notes.push('Could not start the GitHub job for the media (' + ((e && e.message) || 'error') + ').'); }
       }
@@ -26248,10 +26348,233 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const filled = [];
     edApplyResult(res, filled, mi);
     edLinkReport(res, filled, mi);
+    if(opts.auto){
+      /* a post with no text still needs a title to be saved — the AI replaces this one with its own */
+      const tl = document.querySelector('#ed-form [data-k="title"]');
+      if(tl && !tl.value.trim())
+        tl.value = (d.videos.length ? 'Video' : d.photos.length ? 'Photo' : 'Post') + ' from ' + (d.from.title || (d.from.username ? '@' + d.from.username : 'Telegram'));
+    }
     FTg.markUsed(id);
     edTgRender();
-    edAiStart(d, res, tab);   /* AITYPE-v1: runs on in the background */
+    edAiStart(d, res, tab, !!opts.auto);   /* AITYPE-v1: runs on in the background */
+    return true;
   }
+
+  /* ===================================================================
+     AUTOINBOX-v1 — posts sent to the inbox bot become Frontlines events by themselves.
+     While the editor is open the inbox is pulled every minute; each new post is imported exactly like
+     → EVENT (media copied by the GitHub job, translation, unit, front), saved at once, and the AI fills
+     the rest on the saved event when its answer comes (it waits for the video on GitHub).
+     Nothing is published — PUBLISH stays yours. The queue only uses an EVENT form that is empty and
+     untouched: what you are typing is never overwritten, it waits until you save or cancel.
+     → AMBARGO / → DESK (inbox card or the AUTO record) move a post: its event goes once it is saved there.
+     The switch is per browser (flTgAuto); posts pulled before it existed are filled only on request.
+     =================================================================== */
+  const edAutoOn = ()=> flkGet('flTgAuto') !== '0';
+  let edQBusy = false, edQPullT = 0, edQMsg = '';
+
+  function edAutoEventOf(id, tab){
+    const rec = (ED_SCHEMA.events.target() || []).find(e=> e && e._auto && e._tg === id);
+    return rec ? { tab, rec } : null;
+  }
+  function edAutoDrop(rec){
+    if(!rec) return false;
+    const es = ED_SCHEMA.events;
+    edTakeOver(es);
+    const live = es.target();
+    let k = live.indexOf(rec);
+    if(k < 0 && rec._tg) k = live.findIndex(e=> e && e._auto === rec._auto && e._tg === rec._tg);
+    if(k < 0) return false;
+    live.splice(k, 1);
+    FL_USER.events = live.slice();
+    flSaveUser();
+    es.refresh();
+    return true;
+  }
+  function edAutoMove(rec, tab){
+    if(!rec) return;
+    const d = rec._tg && FTg.drafts().find(x=> x.id === rec._tg);
+    if(d){ edTgUse(d.id, tab, { moveFrom:rec }); return; }
+    /* the post is no longer in the inbox: take it again from its link */
+    edTab = tab; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
+    buildEditor(); edScrollTop();
+    edMove = { tab, rec };
+    const li = document.getElementById('ed-link-url'), go = document.getElementById('ed-link-go');
+    if(li && go && rec.mainSrc){ li.value = rec.mainSrc; go.click(); }
+    toast('Moving “' + String(rec.title || '').slice(0, 50) + '” — the AUTO event is removed when you save it here.', 7000);
+  }
+  function edAutoOpen(id){
+    const m = edAutoEventOf(id, 'events');
+    if(!m) return;
+    edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = []; edQuery = '';
+    buildEditor();
+    const i = ED_SCHEMA.events.target().indexOf(m.rec);
+    const b = document.querySelector('#ed-list [data-ed="' + i + '"]');
+    if(b) b.click();
+  }
+
+  /* the AI's progress for an AUTO post, kept on its inbox card */
+  function edTgAiNote(id, html, cls){
+    FTg.patchDraft(id, { ai:String(html || '').slice(0, 700), aiCls:cls || '' });
+    const card = Array.prototype.find.call(document.querySelectorAll('#ed-tg [data-tg]'), c=> c.dataset.tg === id);
+    const el = card && card.querySelector('.ed-tg-ai');
+    if(el){ el.className = 'ed-tg-ai ' + (cls || ''); el.innerHTML = html; }
+    edQSay();
+  }
+  function edTgAutoLine(d){
+    if(!d.auto && !d.ai) return '';
+    const t = d.auto === 'done' ? '✓ AUTO saved it as an event — check it, then PUBLISH.'
+      : d.auto === 'busy' ? 'AUTO · filling it in…'
+      : d.auto === 'manual' ? 'AUTO left it in the form for you (you were typing there).'
+      : d.auto === 'failed' ? 'AUTO could not save it — press → EVENT and finish it by hand.' : '';
+    return (t ? `<div class="ed-tg-auto ${d.auto === 'done' ? 'ok' : d.auto === 'failed' ? 'bad' : ''}">${t}</div>` : '')
+      + `<div class="ed-tg-ai ${edEsc(d.aiCls || '')}">${d.ai || ''}</div>`;
+  }
+  function edQWaiting(){ return FTg.drafts().filter(d=> !d.used && d.got && (!d.auto || d.auto === 'retry')); }
+  function edTgAutoHtml(ds){
+    const on = edAutoOn();
+    const older = ds.filter(d=> !d.used && !d.got && !d.auto).length;
+    return `<label class="ed-link-opt ed-tg-autosw"><input type="checkbox" id="ed-tg-auto" ${on ? 'checked' : ''}>
+        <span><b>AUTO</b> — new posts become Frontlines events by themselves: the AI fills them in, the media goes to GitHub,
+        they are saved here and wait for your <b>PUBLISH</b>. Works while the editor is open on FRONTLINES — EVENT.</span></label>
+      ${on && older ? `<button class="ed-btn" id="ed-tg-autoold" style="margin:2px 0 6px;">AUTO-FILL THE ${older} EARLIER POST${older > 1 ? 'S' : ''} TOO</button>` : ''}
+      <div class="ed-tg-autost" id="ed-tg-autost">${on ? edQStatus() : ''}</div>`;
+  }
+  function edQStatus(){
+    const ds = FTg.drafts();
+    const wait = edQWaiting().length;
+    const ai = ds.filter(d=> d.auto === 'done' && d.aiCls === 'busy').length;
+    const done = ds.filter(d=> d.auto === 'done').length;
+    const parts = [];
+    if(edQMsg) parts.push(edQMsg);
+    else if(wait) parts.push(wait + ' post' + (wait > 1 ? 's' : '') + ' waiting' + (edTab !== 'events' ? ' — open FRONTLINES — EVENT' : !edQIdle() ? ' — paused while you use the form (save it or empty it)' : ''));
+    if(ai) parts.push('AI working on ' + ai);
+    if(done && !wait && !ai && !edQMsg) parts.push('all caught up — ' + done + ' AUTO event' + (done > 1 ? 's' : '') + ' saved, PUBLISH when ready');
+    return parts.length ? 'AUTO: ' + parts.join(' · ') : 'AUTO: waiting for new posts (checked every minute).';
+  }
+  function edQSay(){ const el = document.getElementById('ed-tg-autost'); if(el) el.textContent = edAutoOn() ? edQStatus() : ''; }
+
+  /* the form is free: EVENT tab, nothing typed, no record open, no other import running */
+  function edQIdle(){
+    const ed = document.getElementById('editor');
+    if(!ed || !ed.classList.contains('on') || ed.classList.contains('peek')) return false;
+    if(edTab !== 'events' || edEditIndex !== null || edTgUsing || edTgBusy || edLinkBusy) return false;
+    if(edFormTouched && JSON.stringify(edFormValues()) !== edPristine) return false;   /* typed in it — unless it was emptied again */
+    if(edMedia.length || edGeo.length || edGeoMore.length) return false;
+    const a = document.activeElement;
+    if(a && a.closest && a.closest('#ed-form') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+    return !!document.querySelector('#ed-form [data-k="title"]');
+  }
+  /* a hand on the form (typing, choosing, adding media) pauses the queue until the form is saved or reset */
+  ['input', 'change'].forEach(ev=> document.addEventListener(ev, e=>{
+    if(!e.isTrusted || !e.target || !e.target.closest) return;
+    if(!e.target.closest('#ed-form') || e.target.closest('#ed-tg') || e.target.closest('.ed-link-set')) return;
+    edFormTouched = true;
+  }, true));
+
+  async function edQTick(force){
+    if(edQBusy || !edAutoOn() || !FTg.hasToken() || !FTg.owner()) return;
+    const ed = document.getElementById('editor');
+    if(!ed || !ed.classList.contains('on')) return;
+    edQResume();
+    edQBusy = true;
+    try {
+      if((force || Date.now() - edQPullT > 60000) && !edTgBusy && !edTgUsing){
+        edQPullT = Date.now();
+        edTgBusy = true;
+        try { const r = await FTg.pull(); if(r.added) edTgRender(); } catch(e){} finally { edTgBusy = false; }
+      }
+      const next = edQWaiting().sort((a, b)=> (a.got - b.got) || (a.ts - b.ts))[0];
+      if(next && edQIdle()) await edQRun(next);
+    } finally { edQBusy = false; edQSay(); }
+  }
+  async function edQRun(d){
+    const tries = (d.autoTries || 0) + 1;
+    FTg.patchDraft(d.id, { auto:'busy', autoTries:tries });
+    edQMsg = 'filling “' + String(d.text || d.from.title || 'a post').replace(/\s+/g, ' ').slice(0, 40) + '…”';
+    edQSay();
+    let ok = false;
+    try { ok = await edTgUse(d.id, 'events', { auto:true }); } catch(e){ ok = false; }
+    edQMsg = '';
+    const formOk = edTab === 'events' && edEditIndex === null && !!document.querySelector('#ed-form [data-k="title"]');
+    if(!ok || !formOk){
+      /* left the EVENT form while it was being filled: try again later (three times at most) */
+      FTg.patchDraft(d.id, ok ? { auto:'manual' } : { auto: tries >= 3 ? 'failed' : 'retry' });
+      edTgRender(); return;
+    }
+    if(edFormTouched){ FTg.patchDraft(d.id, { auto:'manual' }); edTgRender(); return; }
+    const rec = edSave({ auto:true, quiet:true, tg:d.id });
+    FTg.patchDraft(d.id, rec ? { auto:'done' } : { auto:'failed' });
+    edTgRender();
+  }
+  setInterval(()=>{ edQTick(false); }, 4000);
+
+  /* the page was closed or reloaded in the middle: an import that had not been saved is tried again,
+     and the AI starts again on AUTO events it had not finished (from the saved event itself) */
+  let edQResumed = false;
+  function edQResume(){
+    if(edQResumed) return;
+    edQResumed = true;
+    FTg.drafts().forEach(d=>{
+      if(d.auto === 'busy') FTg.patchDraft(d.id, d.used ? { auto:'failed' } : { auto:'retry' });
+      if(d.auto !== 'done' || d.aiCls !== 'busy') return;
+      const m = edAutoEventOf(d.id, 'events');
+      if(!m || !FTrans.hasKey()){ FTg.patchDraft(d.id, { ai:'AI stopped when the page was closed — the event keeps what the import gave it.', aiCls:'warn' }); return; }
+      const rec = m.rec;
+      const vals = { type:rec.type || '', title:rec.title || '', unit:rec.unit === '—' ? '' : (rec.unit || ''), front:rec.front || '',
+                     sector:rec.sector === '—' ? '' : (rec.sector || ''), operation:rec.operation || '', coord:rec.geo ? rec.geo[0] + ', ' + rec.geo[1] : '' };
+      const job = { d, res:{ text:d.text || '' }, tab:'events', sel:null, auto:true, media:(rec.media || []).slice(), notes:[], how:'',
+                    snap:Object.assign({}, vals), rec, savedVals:Object.assign({}, vals), savedRec:edAiRecVals(rec), typeTouched:false };
+      edTgAiNote(d.id, 'AI · starting again (the page was reloaded)…', 'busy');
+      edAiRun(job);
+    });
+  }
+
+  /* ---- media copy queue: GitHub keeps one waiting run of tg-video.yml (a newer request cancels it), so the editor
+     remembers what it asked for, asks in batches, and asks again for whatever has not arrived ---- */
+  const ED_TGQ = 'flTgMediaQ';
+  function edTgQ(){ try { const a = JSON.parse(flkGet(ED_TGQ) || '[]'); return Array.isArray(a) ? a : []; } catch(e){ return []; } }
+  function edTgQSave(a){ flkSet(ED_TGQ, a.length ? JSON.stringify(a.slice(-300)) : null); }
+  async function edTgMediaAsk(items, now){
+    const t = Date.now();
+    if(now) await FPub.dispatch('tg-video.yml', { items: items.map(x=> x.mid + ':' + x.path).join(';') });
+    const q = edTgQ();
+    items.forEach(x=>{
+      const o = q.find(y=> y.path === x.path);
+      if(o){ if(now) o.d = t; }
+      else q.push({ mid:x.mid, path:x.path, t, d: now ? t : 0 });
+    });
+    edTgQSave(q);
+    if(!now) setTimeout(edTgPump, 1500);
+  }
+  let edTgPumpBusy = false, edTgPumpAsk = 0;
+  async function edTgPump(){
+    if(edTgPumpBusy || !FPub.hasToken()) return;
+    let q = edTgQ();
+    if(!q.length) return;
+    edTgPumpBusy = true;
+    try {
+      const now = Date.now();
+      for(const x of q){
+        if(x.d && now - x.d < 75000) continue;
+        if(!x.d && now - x.t < 1000) continue;
+        try { const r = await fetch(FPub.rawUrl(x.path) + '?t=' + now, { method:'HEAD', cache:'no-store' }); if(r.ok) x.ok = true; } catch(e){}
+      }
+      q = q.filter(x=> !x.ok && now - x.t < 4 * 3600000);
+      const need = q.filter(x=> !x.d || now - x.d > 9 * 60000);
+      if(need.length && now - edTgPumpAsk > 40000){
+        const act = await FPub.activeRuns('tg-video.yml');
+        if(!act || !act.waiting){           /* a run at work is fine: this request becomes the one waiting run */
+          edTgPumpAsk = now;
+          await FPub.dispatch('tg-video.yml', { items: need.slice(0, 60).map(x=> x.mid + ':' + x.path).join(';') });
+          need.slice(0, 60).forEach(x=> x.d = now);
+        }
+      }
+      edTgQSave(q);
+    } catch(e){}
+    finally { edTgPumpBusy = false; }
+  }
+  setInterval(edTgPump, 30000);
 
   function edList(){
     const s = ED_SCHEMA[edTab];
@@ -26274,10 +26597,11 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         <div class="ed-item ${edEditIndex===i?'on':''}">
           <div class="ed-item-top">
             <div style="min-width:0;">
-              <b>${s.title(d)||'(untitled)'}</b>
+              <b>${d._auto ? '<i class="ed-auto-b" title="Added by AUTO from the Telegram inbox">AUTO</i> ' : ''}${s.title(d)||'(untitled)'}</b>
               <span>${s.meta(d)||''}${(d.media&&d.media.length)?` · ${d.media.length} media`:''}</span>
             </div>
             <div class="ed-acts">
+              ${(s.store === 'events' && d._auto) ? `<button data-mv="ambargo" data-mi="${i}" title="Make it an Ambargo record — this event is removed when you save it there">→ AMBARGO</button><button data-mv="desk" data-mi="${i}" title="Make it a Desk record — this event is removed when you save it there">→ DESK</button>` : ''}
               <button data-ed="${i}">${s.en?'EDIT':'EDIT'}</button>
               <button class="del" data-dl="${i}">${s.en?'DELETE':'DELETE'}</button>
             </div>
@@ -26293,7 +26617,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       if(nb){ nb.focus(); nb.setSelectionRange(edQuery.length, edQuery.length); }
     });
 
+    host.querySelectorAll('[data-mv]').forEach(b=> b.addEventListener('click', ()=> edAutoMove(s.target()[+b.dataset.mi], b.dataset.mv)));   /* AUTOINBOX-v1 */
     host.querySelectorAll('[data-ed]').forEach(b=> b.addEventListener('click', ()=>{
+      edMove = null; edFormTouched = false;
       edEditIndex = +b.dataset.ed;
       const rec = s.target()[edEditIndex];
       edMedia = (rec && rec.media) ? rec.media.slice() : [];
@@ -28693,7 +29019,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261217-1840';
+  var BUILD = '20261217-2330';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
