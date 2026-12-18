@@ -3765,6 +3765,15 @@
   .ed-geo-desc{ font-size:10px;color:#c3ccd2;line-height:1.45;margin:2px 0 3px; }
   .ed-geo-q{ flex:1;min-width:140px;background:#05090b;border:1px solid #2a343b;color:#dfe6ea;font-family:'IBM Plex Mono',monospace;font-size:10px;padding:5px 7px; }
   .ed-geo-more{ display:block;width:100%;margin-top:6px; }
+  /* GEOFOUND-v3: card colour by Frontlines status — green: there with a location, blue: there without one,
+     yellow: not there (or only a possible match) */
+  .ed-geo-d.g-ok{ border-left-color:#7cc47f;background:rgba(124,196,127,.07); }
+  .ed-geo-d.g-blue{ border-left-color:#4aa3ff;background:rgba(74,163,255,.09); }
+  .ed-geo-d.g-new{ border-left-color:#e0c23a;background:rgba(224,194,58,.07); }
+  .ed-geo-d .ed-tg-auto.blue{ color:#7fbfee; }
+  .ed-geo-d .ed-tg-auto.warn{ color:#e0c23a; }
+  .ed-geo-key{ font-size:9px;color:#9aa8b2;margin:0 0 6px;line-height:1.6; }
+  .ed-geo-key i{ display:inline-block;width:9px;height:9px;margin:0 4px -1px 0;font-style:normal; }
   .ed-geo-c button{ margin-left:6px;background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:8.5px;padding:3px 7px;cursor:pointer; }
   .ed-geo-d .ed-tg-acts button.go, .ed-geo-c button.go{ border-color:#7cc47f;color:#7cc47f; }
   .ed-geo-d .ed-tg-acts button.go:hover, .ed-geo-c button.go:hover{ background:#7cc47f;color:#04121e; }
@@ -26908,14 +26917,15 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(m.how === 'link'){
       const r = m.r;
       if(r.geos.length){ status = '✅ In ' + edGeoWhere(r) + ': ' + rt(r) + ' — it already has a location.'; cls = 'ok'; acts = open(r); }
-      else { status = '📌 In ' + edGeoWhere(r) + ' <b>without a location</b>: ' + rt(r); cls = 'warn'; acts = add(r) + open(r); }
+      else { status = '📌 In ' + edGeoWhere(r) + ' <b>without a location</b>: ' + rt(r); cls = 'blue'; acts = add(r) + open(r); }
     } else if(m.how === 'maybe'){
       status = '❔ Maybe: ' + m.cands.map(r=> `<span class="ed-geo-c">${edGeoWhere(r)} · ${rt(r)}${r.geos.length ? ' — has a location' : ''} ${add(r)}${open(r)}</span>`).join('');
       cls = 'warn';
-    } else { status = '➕ Not in Frontlines.'; cls = ''; }
-    const unit = it.unit_tr && it.unit && it.unit_tr !== it.unit ? edEsc(it.unit_tr) + ' <i>(' + edEsc(it.unit) + ')</i>' : edEsc(it.unit_tr || it.unit || 'unit not named');
+    } else { status = '➕ Not in Frontlines.'; cls = 'warn'; }
+    const tone = cls === 'ok' ? 'g-ok' : cls === 'blue' ? 'g-blue' : 'g-new';
+    const unit = edEsc(it.unit || it.unit_tr || 'unit not named');   /* as the source wrote it, not translated */
     const links = (it.links || []).filter(u=> !/^https?:\/\/geoconfirmed\.org\//i.test(u)).slice(0, 4).map(u=> `<a href="${edEsc(safeUrl(u))}" target="_blank" rel="noopener">${edEsc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</a>`).join(' · ');
-    return `<div class="ed-tg-d ed-geo-d${st ? ' used' : ''}" data-geo="${edEsc(it.id)}">
+    return `<div class="ed-tg-d ed-geo-d ${tone}${st ? ' used' : ''}" data-geo="${edEsc(it.id)}">
       <div class="ed-tg-top"><b>${unit}</b>${it.side === 'unclear' ? ' <span class="ed-geo-unc">SIDE UNCLEAR</span>' : ''}
         <span>${edEsc(flDateUS ? flDateUS(it.date) : it.date)}${it.time ? ' ' + edEsc(String(it.time).slice(11, 16)) : ''}</span></div>
       <div class="ed-geo-place">${edEsc([it.place, it.oblast].filter(Boolean).join(', ') || '—')}</div>
@@ -26954,6 +26964,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         <button class="ed-btn" id="ed-geo-ref">REFRESH</button>
         <label class="ed-link-opt" style="margin:0;"><input type="checkbox" id="ed-geo-done" ${showDone ? 'checked' : ''}> show added / dismissed (${items.length - fresh.length})</label>
       </div>
+      ${items.length ? `<div class="ed-geo-key"><i style="background:#7cc47f"></i>in Frontlines with a location &nbsp; <i style="background:#4aa3ff"></i>in Frontlines without a location &nbsp; <i style="background:#e0c23a"></i>not in Frontlines</div>` : ''}
       ${items.length ? `<div class="ed-row" style="margin:0 0 6px;"><input class="ed-geo-q" id="ed-geofound-q" type="search" placeholder="filter: unit, place, oblast, date…" value="${edEsc(edGeoQ)}"></div>` : ''}
       ${q && edGeoData && !edGeoData.error ? '<div class="ed-hint">' + list.length + ' match' + (list.length === 1 ? '' : 'es') + '.</div>' : ''}
       ${!edGeoData ? '<div class="ed-hint">Loading…</div>'
@@ -29512,7 +29523,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261218-2015';
+  var BUILD = '20261218-2030';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
