@@ -26853,8 +26853,15 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     return edGeoLoad;
   }
   function edGeoNorm(u){
-    u = String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace('www.', '').replace('mobile.', '').replace('twitter.com', 'x.com');
-    const m = /^x\.com\/[^/]+\/status\/(\d+)/.exec(u);
+    /* GEOFOUND-v5: a YouTube or Facebook video link keeps its video id (it lives in ?v=…), so two different videos
+       no longer look like the same link "youtube.com/watch" */
+    const raw = String(u || '').trim();
+    let m = /(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{6,})/i.exec(raw);
+    if(m) return 'yt:' + m[1].toLowerCase();
+    m = /facebook\.com\/(?:watch\/?\?(?:[^#]*&)?v=|[^?#]*\/videos\/(?:[^/?#]+\/)?|reel\/)(\d+)/i.exec(raw);
+    if(m) return 'fb:' + m[1];
+    u = raw.toLowerCase().replace(/^https?:\/\//, '').replace('www.', '').replace('mobile.', '').replace('twitter.com', 'x.com');
+    m = /^x\.com\/[^/]+\/status\/(\d+)/.exec(u);
     return m ? 'x:' + m[1] : u.split('?')[0].split('#')[0].replace(/\/+$/, '');
   }
   function edGeoKm(a, b, c, d){
@@ -26901,14 +26908,17 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     idx.byLink = new Map();
     idx.forEach((r, i)=>{
       r.i = i; r.day = Date.parse(String(r.date || '').slice(0, 10));
-      r.links.forEach(k=>{ if(!idx.byLink.has(k)) idx.byLink.set(k, r); });
+      r.links.forEach(k=>{ const a = idx.byLink.get(k); if(a) a.push(r); else idx.byLink.set(k, [r]); });
     });
     return idx;
   }
   function edGeoMatch(it, idx){
     const mine = new Set([it.url].concat(it.links || [], it.src || []).map(edGeoNorm).filter(Boolean));
+    /* several records can carry the link (a duplicate event): one that already has a location wins */
     let best = null;
-    for(const k of mine){ const r = idx.byLink.get(k); if(r && (!best || r.i < best.i)) best = r; }
+    for(const k of mine) for(const r of (idx.byLink.get(k) || [])){
+      if(!best || (!!r.geos.length !== !!best.geos.length ? r.geos.length : r.i < best.i)) best = r;
+    }
     if(best) return { how:'link', r:best };
     const day = Date.parse(String(it.date || '').slice(0, 10));
     const dd = r=> isNaN(day) || isNaN(r.day) ? 99 : Math.abs(r.day - day) / 86400000;
@@ -29577,7 +29587,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261218-2215';
+  var BUILD = '20261218-2320';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
