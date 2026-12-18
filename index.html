@@ -3761,6 +3761,10 @@
   .ed-geo-links{ margin-bottom:3px; }
   .ed-tg-top span.ed-geo-unc{ font-size:7.5px;letter-spacing:1px;color:#04121e;background:#e0a93a;padding:1px 5px;font-weight:normal;text-align:left; }
   .ed-geo-c{ display:block;margin-top:4px; }
+  /* GEOFOUND-v2: description, filter, pages */
+  .ed-geo-desc{ font-size:10px;color:#c3ccd2;line-height:1.45;margin:2px 0 3px; }
+  .ed-geo-q{ flex:1;min-width:140px;background:#05090b;border:1px solid #2a343b;color:#dfe6ea;font-family:'IBM Plex Mono',monospace;font-size:10px;padding:5px 7px; }
+  .ed-geo-more{ display:block;width:100%;margin-top:6px; }
   .ed-geo-c button{ margin-left:6px;background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:8.5px;padding:3px 7px;cursor:pointer; }
   .ed-geo-d .ed-tg-acts button.go, .ed-geo-c button.go{ border-color:#7cc47f;color:#7cc47f; }
   .ed-geo-d .ed-tg-acts button.go:hover, .ed-geo-c button.go:hover{ background:#7cc47f;color:#04121e; }
@@ -26810,14 +26814,16 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   /* ===================================================================
-     GEOFOUND-v1 — GEOLOCATIONS FOUND: what the daily geolocation report found on X (Ukrainian side), from
-     geo/found.json in the data repository. Each one is matched here, in this browser, with Frontlines
+     GEOFOUND-v1 — GEOLOCATIONS FOUND: the Ukrainian-side geolocations the daily geolocation report found
+     (GeoConfirmed's Ukraine map; earlier X scans), from geo/found.json in the data repository.
+     GEOFOUND-v2: the box's id is ed-geofound (ed-geo is the form's geolocation photos field), 40 cards a page
+     with SHOW MORE, a filter, GeoConfirmed's description and page link. Each one is matched here, in this browser, with Frontlines
      (saved and READY events) and Ambargo — by link first, then by place and date, then by unit number.
      ADD GEO puts the coordinates and the geolocation post into an event that has no location;
      → NEW EVENT opens the form with them (and the footage's own post read by QUICK ADD).
      What was added or dismissed is remembered per browser (flGeoState).
      =================================================================== */
-  let edGeoData = null, edGeoLoad = null, edGeoRefs = [];
+  let edGeoData = null, edGeoLoad = null, edGeoRefs = [], edGeoShow = 40, edGeoQ = '';
   const edGeoState = ()=>{ try { return JSON.parse(flkGet('flGeoState') || '{}') || {}; } catch(e){ return {}; } };
   function edGeoMark(id, v){ const st = edGeoState(); if(v) st[id] = v; else delete st[id]; flkSet('flGeoState', JSON.stringify(st)); }
   function edGeoFetch(force){
@@ -26908,13 +26914,14 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       cls = 'warn';
     } else { status = '➕ Not in Frontlines.'; cls = ''; }
     const unit = it.unit_tr && it.unit && it.unit_tr !== it.unit ? edEsc(it.unit_tr) + ' <i>(' + edEsc(it.unit) + ')</i>' : edEsc(it.unit_tr || it.unit || 'unit not named');
-    const links = (it.links || []).slice(0, 4).map(u=> `<a href="${edEsc(safeUrl(u))}" target="_blank" rel="noopener">${edEsc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</a>`).join(' · ');
+    const links = (it.links || []).filter(u=> !/^https?:\/\/geoconfirmed\.org\//i.test(u)).slice(0, 4).map(u=> `<a href="${edEsc(safeUrl(u))}" target="_blank" rel="noopener">${edEsc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</a>`).join(' · ');
     return `<div class="ed-tg-d ed-geo-d${st ? ' used' : ''}" data-geo="${edEsc(it.id)}">
       <div class="ed-tg-top"><b>${unit}</b>${it.side === 'unclear' ? ' <span class="ed-geo-unc">SIDE UNCLEAR</span>' : ''}
         <span>${edEsc(flDateUS ? flDateUS(it.date) : it.date)}${it.time ? ' ' + edEsc(String(it.time).slice(11, 16)) : ''}</span></div>
       <div class="ed-geo-place">${edEsc([it.place, it.oblast].filter(Boolean).join(', ') || '—')}</div>
+      ${it.desc ? '<div class="ed-geo-desc">' + edEsc(it.desc) + '</div>' : ''}
       <div class="ed-geo-xy">📍 ${hasXY ? `<a href="https://www.google.com/maps?q=${xy.replace(' ', '')}" target="_blank" rel="noopener">${xy}</a>${it.fromPlus ? ' <i>(from Plus Code ' + edEsc(it.plus) + ')</i>' : ''}`
-          : edEsc(it.plus || it.coords_text || 'no coordinates in the post')} · geo <a href="${edEsc(safeUrl(it.url))}" target="_blank" rel="noopener">@${edEsc(it.geolocator || 'post')}</a></div>
+          : edEsc(it.plus || it.coords_text || 'no coordinates in the post')} · geo <a href="${edEsc(safeUrl(it.url))}" target="_blank" rel="noopener">@${edEsc(it.geolocator || 'post')}</a>${/^[0-9a-f-]{36}$/.test(it.gc || '') ? ` · <a href="https://geoconfirmed.org/ukraine/${it.gc}" target="_blank" rel="noopener">GeoConfirmed</a>` : ''}</div>
       ${links ? `<div class="ed-geo-links">${links}</div>` : ''}
       <div class="ed-tg-auto ${cls}">${status}</div>
       ${st ? `<div class="ed-tg-auto ok">${st === 'dismissed' ? 'Dismissed.' : '✓ Added.'}</div>` : ''}
@@ -26931,35 +26938,43 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const st = edGeoState();
     const showDone = flkGet('flGeoDone') === '1';
     const fresh = items.filter(it=> !st[it.id]);
-    const list = showDone ? items : fresh;
+    const all = showDone ? items : fresh;
+    const q = edGeoQ.trim().toLowerCase();
+    const list = q ? all.filter(it=> [it.unit, it.unit_tr, it.place, it.oblast, it.desc, it.geolocator, it.date].join(' ').toLowerCase().includes(q)) : all;
+    const shown = list.slice(0, edGeoShow);
     const open = flkGet('flGeoOpen') === '1';
     edGeoRefs = [];
-    const idx = list.length ? edGeoIndex() : [];
+    const idx = shown.length ? edGeoIndex() : [];
     const upd = edGeoData && edGeoData.updated ? String(edGeoData.updated).replace('T', ' ').slice(0, 16) + ' UTC' : '';
-    return `<details class="ed-tg ed-geo" id="ed-geo" ${open ? 'open' : ''}>
+    return `<details class="ed-tg ed-geo" id="ed-geofound" ${open ? 'open' : ''}>
       <summary>GEOLOCATIONS FOUND${fresh.length ? ' <b>' + fresh.length + '</b>' : ''}</summary>
-      <div class="ed-hint">From the daily geolocation report (X geolocators, Ukrainian side)${upd ? ' · updated ' + upd : ''}.
+      <div class="ed-hint">From the daily geolocation report (GeoConfirmed's Ukraine map, Ukrainian side)${upd ? ' · updated ' + upd : ''}.
         <b>ADD GEO</b> puts the coordinates and the geolocation post into the event; <b>→ NEW EVENT</b> opens the form with them.</div>
       <div class="ed-row" style="margin:6px 0;align-items:center;">
         <button class="ed-btn" id="ed-geo-ref">REFRESH</button>
         <label class="ed-link-opt" style="margin:0;"><input type="checkbox" id="ed-geo-done" ${showDone ? 'checked' : ''}> show added / dismissed (${items.length - fresh.length})</label>
       </div>
+      ${items.length ? `<div class="ed-row" style="margin:0 0 6px;"><input class="ed-geo-q" id="ed-geofound-q" type="search" placeholder="filter: unit, place, oblast, date…" value="${edEsc(edGeoQ)}"></div>` : ''}
+      ${q && edGeoData && !edGeoData.error ? '<div class="ed-hint">' + list.length + ' match' + (list.length === 1 ? '' : 'es') + '.</div>' : ''}
       ${!edGeoData ? '<div class="ed-hint">Loading…</div>'
         : edGeoData.error ? '<div class="ed-hint">The list could not be read — try REFRESH.</div>'
-        : list.length ? list.map(it=> edGeoCard(it, idx)).join('')
-        : '<div class="ed-hint">' + (items.length ? 'All handled.' : 'Nothing yet — the daily report fills this every morning.') + '</div>'}
+        : list.length ? shown.map(it=> edGeoCard(it, idx)).join('')
+          + (list.length > shown.length ? `<button class="ed-btn ed-geo-more" id="ed-geofound-more">SHOW MORE (${list.length - shown.length} left)</button>` : '')
+        : '<div class="ed-hint">' + (q && all.length ? 'Nothing matches the filter.' : items.length ? 'All handled.' : 'Nothing yet — the daily report fills this every morning.') + '</div>'}
     </details>`;
   }
   function edGeoRender(){
-    const box = document.getElementById('ed-geo');
+    const box = document.getElementById('ed-geofound');
     if(!box) return;
+    const ae = document.activeElement, qa = ae && ae.id === 'ed-geofound-q', pos = qa ? ae.selectionStart : null;
     const tmp = document.createElement('div');
     tmp.innerHTML = edGeoHtml();
     const nb = tmp.firstElementChild;
     if(nb){ box.replaceWith(nb); edGeoBind(); } else box.remove();
+    if(qa){ const qi = document.getElementById('ed-geofound-q'); if(qi){ qi.focus(); try { qi.setSelectionRange(pos, pos); } catch(e){} } }
   }
   function edGeoBind(){
-    const box = document.getElementById('ed-geo');
+    const box = document.getElementById('ed-geofound');
     if(!box) return;
     box.addEventListener('toggle', ()=> flkSet('flGeoOpen', box.open ? '1' : '0'));
     const itOf = el=>{ const id = el.closest('[data-geo]').dataset.geo; return ((edGeoData && edGeoData.items) || []).find(x=> x.id === id); };
@@ -26973,6 +26988,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(rf) rf.addEventListener('click', ()=>{ rf.disabled = true; rf.textContent = 'LOADING…'; edGeoFetch(true); });
     const dn = document.getElementById('ed-geo-done');
     if(dn) dn.addEventListener('change', ()=>{ flkSet('flGeoDone', dn.checked ? '1' : '0'); edGeoRender(); });
+    const qi = document.getElementById('ed-geofound-q');
+    if(qi){ let t = null; qi.addEventListener('input', ()=>{ clearTimeout(t); t = setTimeout(()=>{ edGeoQ = qi.value; edGeoShow = 40; edGeoRender(); }, 250); }); }
+    const mo = document.getElementById('ed-geofound-more');
+    if(mo) mo.addEventListener('click', ()=>{ edGeoShow += 40; edGeoRender(); });
     void ref;
   }
   /* the coordinates and the geolocation post go into the event: its location if it has none */
@@ -29493,7 +29512,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261218-1830';
+  var BUILD = '20261218-2015';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
