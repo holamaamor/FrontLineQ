@@ -3749,6 +3749,21 @@
   .ed-tg-ai.bad{ border-left-color:#c0392b;color:#e8a7a0; }
   .ed-tg-ai.busy{ color:#7fbfee; }
   .ed-tg-d.used.autod{ opacity:.9; }
+  /* GEOFOUND-v1 */
+  .ed-geo{ border-color:#2b4a2e;background:#0a130c; }
+  .ed-geo > summary{ color:#7cc47f; }
+  .ed-geo > summary b{ background:#7cc47f; }
+  .ed-geo-d{ border-left-color:#7cc47f; }
+  .ed-geo-d.used{ opacity:.55; }
+  .ed-geo-place{ font-size:10.5px;color:#dfe6ea;margin:3px 0 2px;line-height:1.4; }
+  .ed-geo-xy, .ed-geo-links{ font-size:9px;color:#9aa8b2;line-height:1.55;word-break:break-word; }
+  .ed-geo-xy a, .ed-geo-links a, .ed-geo-xy a:visited{ color:#7fbfee;text-decoration:none; }
+  .ed-geo-links{ margin-bottom:3px; }
+  .ed-tg-top span.ed-geo-unc{ font-size:7.5px;letter-spacing:1px;color:#04121e;background:#e0a93a;padding:1px 5px;font-weight:normal;text-align:left; }
+  .ed-geo-c{ display:block;margin-top:4px; }
+  .ed-geo-c button{ margin-left:6px;background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:8.5px;padding:3px 7px;cursor:pointer; }
+  .ed-geo-d .ed-tg-acts button.go, .ed-geo-c button.go{ border-color:#7cc47f;color:#7cc47f; }
+  .ed-geo-d .ed-tg-acts button.go:hover, .ed-geo-c button.go:hover{ background:#7cc47f;color:#04121e; }
   /* AUTOREADY-v1 */
   .ed-rdy{ border:1px solid #2a4a63;background:#08111a;padding:10px;margin:10px 0 14px; }
   .ed-rdy-h{ display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-family:'Bebas Neue',sans-serif;font-size:17px;letter-spacing:2px;color:#3ea6ff; }
@@ -23132,7 +23147,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   function buildEditor(){
-    edMove = null; edFormTouched = false; edEditReady = null;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
+    edMove = null; edFormTouched = false; edEditReady = null; edGeoPending = null;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
     edStorageInfo();
     const tabs = document.getElementById('ed-tabs');
     tabs.innerHTML = Object.entries(ED_SCHEMA).map(([k,s])=>
@@ -23686,7 +23701,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       return cur[k] ?? '';
     };
     document.getElementById('ed-form').innerHTML =
-      edLinkHtml() + edTgHtml() + edReadyHtml() +
+      edLinkHtml() + edTgHtml() + edGeoHtml() + edReadyHtml() +
       s.fields.map(f=>{
         if(f.sec) return `<div class="ed-sec">${f.sec}</div>`;
         const v = String(val(f.k)).replace(/"/g,'&quot;');
@@ -24240,7 +24255,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       inp.addEventListener('blur', ()=> setTimeout(()=> box.classList.remove('on'), 120));
     });
 
-    edLinkBind(); edTgBind(); edTypeBind(); edReadyBind();
+    edLinkBind(); edTgBind(); edTypeBind(); edReadyBind(); edGeoBind();
     document.getElementById('ed-save').addEventListener('click', edSave);
     const cx = document.getElementById('ed-cancel');
     if(cx) cx.addEventListener('click', ()=>{ edEditIndex = null; edEditReady = null; buildEditor(); });
@@ -24514,6 +24529,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     /* AUTOINBOX-v1: a post moved from its AUTO event to Ambargo / Desk — the event goes once the new record is saved */
     let moved = '';
     if(edMove && !wasEdit && edMove.tab === edTab && edTab !== 'events') moved = edAutoDrop(edMove.rec) ? ' — its AUTO event was removed' : '';
+    if(edGeoPending && !wasEdit && edTab === 'events'){ edGeoMark(edGeoPending, 'added'); edGeoPending = null; }
     edMove = null;
     edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
     if(opts.auto) toast('AUTO: event saved — “' + String(rec.title || '').slice(0, 60) + '”', 4000);
@@ -24534,6 +24550,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   let edMediaRedraw = null, edMediaAdd = null;   /* edForm'daki medya kutusunun kancaları */
   let edLinkBusy = false, edTgBusy = false, edTgState = null;
   let edTgUsing = 0, edMove = null, edFormTouched = false, edPristine = '';   /* AUTOINBOX-v1 */
+  let edGeoPending = null;   /* GEOFOUND-v1: the geolocation a new event is being written from */
   /* AUTOREADY-v1: what AUTO prepared waits here, outside the site, until it is published by hand */
   const ED_READY_K = 'flAutoReady';
   let edReady = (()=>{ try { const a = JSON.parse(flkGet(ED_READY_K) || '[]'); return Array.isArray(a) ? a : []; } catch(e){ return []; } })();
@@ -26790,6 +26807,247 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       if(r && r.ok) toast('✓ Published ' + list.length + ' event' + (list.length > 1 ? 's' : '') + ' — visitors see ' + (list.length > 1 ? 'them' : 'it') + ' in a few minutes.', 7000);
       else toast('Added to Frontlines on this device, but sending to GitHub failed: ' + ((r && r.error) || 'error') + ' — press PUBLISH.', 12000);
     } finally { edReadyPubBusy = false; }
+  }
+
+  /* ===================================================================
+     GEOFOUND-v1 — GEOLOCATIONS FOUND: what the daily geolocation report found on X (Ukrainian side), from
+     geo/found.json in the data repository. Each one is matched here, in this browser, with Frontlines
+     (saved and READY events) and Ambargo — by link first, then by place and date, then by unit number.
+     ADD GEO puts the coordinates and the geolocation post into an event that has no location;
+     → NEW EVENT opens the form with them (and the footage's own post read by QUICK ADD).
+     What was added or dismissed is remembered per browser (flGeoState).
+     =================================================================== */
+  let edGeoData = null, edGeoLoad = null, edGeoRefs = [];
+  const edGeoState = ()=>{ try { return JSON.parse(flkGet('flGeoState') || '{}') || {}; } catch(e){ return {}; } };
+  function edGeoMark(id, v){ const st = edGeoState(); if(v) st[id] = v; else delete st[id]; flkSet('flGeoState', JSON.stringify(st)); }
+  function edGeoFetch(force){
+    if(edGeoLoad && !force) return edGeoLoad;
+    edGeoLoad = flFetchJson('geo/found.json')
+      .then(d=>{ edGeoData = d && Array.isArray(d.items) ? d : { items:[] }; })
+      .catch(()=>{ edGeoData = { items:[], error:true }; })
+      .then(()=>{ edGeoRender(); return edGeoData; });
+    return edGeoLoad;
+  }
+  function edGeoNorm(u){
+    u = String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace('www.', '').replace('mobile.', '').replace('twitter.com', 'x.com');
+    const m = /^x\.com\/[^/]+\/status\/(\d+)/.exec(u);
+    return m ? 'x:' + m[1] : u.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  }
+  function edGeoKm(a, b, c, d){
+    const p = Math.PI / 180;
+    const h = Math.sin((c - a) * p / 2) ** 2 + Math.cos(a * p) * Math.cos(c * p) * Math.sin((d - b) * p / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(h));
+  }
+  function edGeoDays(a, b){
+    const x = Date.parse(String(a || '').slice(0, 10)), y = Date.parse(String(b || '').slice(0, 10));
+    return isNaN(x) || isNaN(y) ? 99 : Math.abs(x - y) / 86400000;
+  }
+  const edGeoNums = v=> new Set(String(v || '').match(/\d{2,}/g) || []);   /* "3rd" alone would match half the list */
+  /* the same unit: the unit database's class when both names are known to it, else a shared number of 2+ digits */
+  const edGeoUnitCache = new Map();
+  function edGeoUnitCl(name){
+    name = String(name || '').trim();
+    if(!name || name === '—') return '';
+    if(edGeoUnitCache.has(name)) return edGeoUnitCache.get(name);
+    let cl = '';
+    try { const d = FUnit.detect([name], { noHandle:true }); cl = d && d.cl ? String(d.cl) : ''; } catch(e){}
+    edGeoUnitCache.set(name, cl);
+    return cl;
+  }
+  function edGeoSameUnit(a, b){
+    const ca = edGeoUnitCl(a), cb = edGeoUnitCl(b);
+    if(ca && cb) return ca === cb;
+    const n = edGeoNums(a);
+    return n.size > 0 && Array.from(edGeoNums(b)).some(x=> n.has(x));
+  }
+  function edGeoIndex(){
+    const idx = [];
+    const evLinks = e=>{
+      const L = [e.mainSrc, e.geoSrc].concat(e.extraSrc || []);
+      (e.geoMore || []).forEach(g=> g && L.push(g.src));
+      return new Set(L.map(edGeoNorm).filter(Boolean));
+    };
+    const evGeos = e=> [e.geo].concat((e.geoMore || []).map(g=> g && g.geo)).filter(g=> Array.isArray(g) && g.length === 2);
+    (ED_SCHEMA.events.target() || []).forEach(e=>{ if(e) idx.push({ list:'events', rec:e, title:e.title, date:e.date, unit:e.unit, links:evLinks(e), geos:evGeos(e), r:1 }); });
+    edReady.forEach(e=>{ if(e) idx.push({ list:'ready', rec:e, title:e.title, date:e.date, unit:e.unit, links:evLinks(e), geos:evGeos(e), r:1 }); });
+    try {
+      (ED_SCHEMA.ambargo.target() || []).forEach(a=>{ if(a) idx.push({ list:'ambargo', rec:a, title:a.name, date:a.date, unit:'',
+        links:new Set((a.sources || []).map(edGeoNorm).filter(Boolean)), geos:a.coords ? [a.coords] : [], r:3 }); });
+    } catch(e){}
+    return idx;
+  }
+  function edGeoMatch(it, idx){
+    const mine = new Set([it.url].concat(it.links || []).map(edGeoNorm).filter(Boolean));
+    for(const r of idx){ for(const k of r.links){ if(mine.has(k)) return { how:'link', r }; } }
+    const c = [];
+    if(it.lat != null) idx.forEach(r=>{
+      if(edGeoDays(r.date, it.date) <= 3 && r.geos.some(g=> edGeoKm(it.lat, it.lon, g[0], g[1]) <= r.r)) c.push(r);
+    });
+    if(it.unit) idx.forEach(r=>{
+      if(r.list !== 'ambargo' && !r.geos.length && edGeoDays(r.date, it.date) <= 2 && !c.includes(r) && edGeoSameUnit(it.unit, r.unit)) c.push(r);
+    });
+    return c.length ? { how:'maybe', cands:c.slice(0, 3) } : { how:'none' };
+  }
+  const edGeoWhere = r=> r.list === 'events' ? 'Frontlines' : r.list === 'ready' ? 'READY' : 'Ambargo';
+  function edGeoRef(r){ edGeoRefs.push(r); return edGeoRefs.length - 1; }
+  function edGeoCard(it, idx){
+    const st = edGeoState()[it.id] || '';
+    const m = edGeoMatch(it, idx);
+    const hasXY = it.lat != null && it.lon != null;
+    const xy = hasXY ? (+it.lat).toFixed(5) + ', ' + (+it.lon).toFixed(5) : '';
+    const rt = r=> '“' + edEsc(String(r.title || '(untitled)').slice(0, 80)) + '”' + (r.date ? ' <i>(' + edEsc(flDateUS ? flDateUS(r.date) : r.date) + ')</i>' : '');
+    const add = r=> hasXY && r.list !== 'ambargo' && !r.geos.length ? `<button class="go" data-gadd="${edGeoRef(r)}">ADD GEO</button>` : '';
+    const open = r=> r.list !== 'ambargo' ? `<button data-gopen="${edGeoRef(r)}">OPEN</button>` : '';
+    let status, cls, acts = '';
+    if(m.how === 'link'){
+      const r = m.r;
+      if(r.geos.length){ status = '✅ In ' + edGeoWhere(r) + ': ' + rt(r) + ' — it already has a location.'; cls = 'ok'; acts = open(r); }
+      else { status = '📌 In ' + edGeoWhere(r) + ' <b>without a location</b>: ' + rt(r); cls = 'warn'; acts = add(r) + open(r); }
+    } else if(m.how === 'maybe'){
+      status = '❔ Maybe: ' + m.cands.map(r=> `<span class="ed-geo-c">${edGeoWhere(r)} · ${rt(r)}${r.geos.length ? ' — has a location' : ''} ${add(r)}${open(r)}</span>`).join('');
+      cls = 'warn';
+    } else { status = '➕ Not in Frontlines.'; cls = ''; }
+    const unit = it.unit_tr && it.unit && it.unit_tr !== it.unit ? edEsc(it.unit_tr) + ' <i>(' + edEsc(it.unit) + ')</i>' : edEsc(it.unit_tr || it.unit || 'unit not named');
+    const links = (it.links || []).slice(0, 4).map(u=> `<a href="${edEsc(safeUrl(u))}" target="_blank" rel="noopener">${edEsc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</a>`).join(' · ');
+    return `<div class="ed-tg-d ed-geo-d${st ? ' used' : ''}" data-geo="${edEsc(it.id)}">
+      <div class="ed-tg-top"><b>${unit}</b>${it.side === 'unclear' ? ' <span class="ed-geo-unc">SIDE UNCLEAR</span>' : ''}
+        <span>${edEsc(flDateUS ? flDateUS(it.date) : it.date)}${it.time ? ' ' + edEsc(String(it.time).slice(11, 16)) : ''}</span></div>
+      <div class="ed-geo-place">${edEsc([it.place, it.oblast].filter(Boolean).join(', ') || '—')}</div>
+      <div class="ed-geo-xy">📍 ${hasXY ? `<a href="https://www.google.com/maps?q=${xy.replace(' ', '')}" target="_blank" rel="noopener">${xy}</a>${it.fromPlus ? ' <i>(from Plus Code ' + edEsc(it.plus) + ')</i>' : ''}`
+          : edEsc(it.plus || it.coords_text || 'no coordinates in the post')} · geo <a href="${edEsc(safeUrl(it.url))}" target="_blank" rel="noopener">@${edEsc(it.geolocator || 'post')}</a></div>
+      ${links ? `<div class="ed-geo-links">${links}</div>` : ''}
+      <div class="ed-tg-auto ${cls}">${status}</div>
+      ${st ? `<div class="ed-tg-auto ok">${st === 'dismissed' ? 'Dismissed.' : '✓ Added.'}</div>` : ''}
+      <div class="ed-tg-acts">
+        ${acts}${m.how === 'none' || m.how === 'maybe' ? '<button data-gnew="1">→ NEW EVENT</button>' : ''}
+        ${st ? '<button data-gundo="1">BACK TO NEW</button>' : '<button class="del" data-gdel="1">DISMISS</button>'}
+      </div>
+    </div>`;
+  }
+  function edGeoHtml(){
+    if(edTab !== 'events') return '';
+    if(!edGeoData){ setTimeout(()=> edGeoFetch(false), 0); }
+    const items = (edGeoData && edGeoData.items) || [];
+    const st = edGeoState();
+    const showDone = flkGet('flGeoDone') === '1';
+    const fresh = items.filter(it=> !st[it.id]);
+    const list = showDone ? items : fresh;
+    const open = flkGet('flGeoOpen') === '1';
+    edGeoRefs = [];
+    const idx = list.length ? edGeoIndex() : [];
+    const upd = edGeoData && edGeoData.updated ? String(edGeoData.updated).replace('T', ' ').slice(0, 16) + ' UTC' : '';
+    return `<details class="ed-tg ed-geo" id="ed-geo" ${open ? 'open' : ''}>
+      <summary>GEOLOCATIONS FOUND${fresh.length ? ' <b>' + fresh.length + '</b>' : ''}</summary>
+      <div class="ed-hint">From the daily geolocation report (X geolocators, Ukrainian side)${upd ? ' · updated ' + upd : ''}.
+        <b>ADD GEO</b> puts the coordinates and the geolocation post into the event; <b>→ NEW EVENT</b> opens the form with them.</div>
+      <div class="ed-row" style="margin:6px 0;align-items:center;">
+        <button class="ed-btn" id="ed-geo-ref">REFRESH</button>
+        <label class="ed-link-opt" style="margin:0;"><input type="checkbox" id="ed-geo-done" ${showDone ? 'checked' : ''}> show added / dismissed (${items.length - fresh.length})</label>
+      </div>
+      ${!edGeoData ? '<div class="ed-hint">Loading…</div>'
+        : edGeoData.error ? '<div class="ed-hint">The list could not be read — try REFRESH.</div>'
+        : list.length ? list.map(it=> edGeoCard(it, idx)).join('')
+        : '<div class="ed-hint">' + (items.length ? 'All handled.' : 'Nothing yet — the daily report fills this every morning.') + '</div>'}
+    </details>`;
+  }
+  function edGeoRender(){
+    const box = document.getElementById('ed-geo');
+    if(!box) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = edGeoHtml();
+    const nb = tmp.firstElementChild;
+    if(nb){ box.replaceWith(nb); edGeoBind(); } else box.remove();
+  }
+  function edGeoBind(){
+    const box = document.getElementById('ed-geo');
+    if(!box) return;
+    box.addEventListener('toggle', ()=> flkSet('flGeoOpen', box.open ? '1' : '0'));
+    const itOf = el=>{ const id = el.closest('[data-geo]').dataset.geo; return ((edGeoData && edGeoData.items) || []).find(x=> x.id === id); };
+    const ref = el=> edGeoRefs[+el.dataset.gadd] || edGeoRefs[+el.dataset.gopen];
+    box.querySelectorAll('[data-gadd]').forEach(b=> b.addEventListener('click', ()=>{ const it = itOf(b), r = edGeoRefs[+b.dataset.gadd]; if(it && r) edGeoApply(it, r); }));
+    box.querySelectorAll('[data-gopen]').forEach(b=> b.addEventListener('click', ()=>{ const r = edGeoRefs[+b.dataset.gopen]; if(r) edGeoOpen(r); }));
+    box.querySelectorAll('[data-gnew]').forEach(b=> b.addEventListener('click', ()=>{ const it = itOf(b); if(it) edGeoNew(it); }));
+    box.querySelectorAll('[data-gdel]').forEach(b=> b.addEventListener('click', ()=>{ const it = itOf(b); if(it){ edGeoMark(it.id, 'dismissed'); edGeoRender(); } }));
+    box.querySelectorAll('[data-gundo]').forEach(b=> b.addEventListener('click', ()=>{ const it = itOf(b); if(it){ edGeoMark(it.id, ''); edGeoRender(); } }));
+    const rf = document.getElementById('ed-geo-ref');
+    if(rf) rf.addEventListener('click', ()=>{ rf.disabled = true; rf.textContent = 'LOADING…'; edGeoFetch(true); });
+    const dn = document.getElementById('ed-geo-done');
+    if(dn) dn.addEventListener('change', ()=>{ flkSet('flGeoDone', dn.checked ? '1' : '0'); edGeoRender(); });
+    void ref;
+  }
+  /* the coordinates and the geolocation post go into the event: its location if it has none */
+  function edGeoApply(it, r){
+    const rec = r.rec;
+    if(it.lat == null || !rec) return;
+    if(rec.geo && Array.isArray(rec.geo)){ toast('That event already has a location — open it to add this one as another location.'); return; }
+    const put = ()=>{
+      rec.geo = [+(+it.lat).toFixed(6), +(+it.lon).toFixed(6)];
+      if(!rec.geoSrc) rec.geoSrc = it.url;
+      else if(edGeoNorm(rec.geoSrc) !== edGeoNorm(it.url)){
+        rec.extraSrc = Array.isArray(rec.extraSrc) ? rec.extraSrc : [];
+        if(!rec.extraSrc.some(u=> edGeoNorm(u) === edGeoNorm(it.url))) rec.extraSrc.push(it.url);
+      }
+    };
+    if(r.list === 'events'){
+      const es = ED_SCHEMA.events;
+      edTakeOver(es);
+      const live = es.target();
+      if(live.indexOf(rec) < 0){ toast('That event is no longer on the list.'); return; }
+      put();
+      FL_USER.events = live.slice(); flSaveUser(); es.refresh();
+      toast('📍 Location added to “' + String(rec.title || '').slice(0, 60) + '” — PUBLISH to send it.', 6000);
+    } else if(r.list === 'ready'){
+      if(!edReady.includes(rec)){ toast('That READY item is gone.'); return; }
+      put(); edReadySave(); edReadyRender();
+      toast('📍 Location added to the READY item “' + String(rec.title || '').slice(0, 60) + '”.', 6000);
+    } else return;
+    edGeoMark(it.id, 'added');
+    edGeoRender(); edList();
+  }
+  function edGeoOpen(r){
+    if(r.list === 'ready'){ edReadyEdit(r.rec); return; }
+    if(r.list !== 'events') return;
+    edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = []; edQuery = '';
+    buildEditor();
+    const i = ED_SCHEMA.events.target().indexOf(r.rec);
+    const b = document.querySelector('#ed-list [data-ed="' + i + '"]');
+    if(b) b.click();
+  }
+  /* a new event from a geolocation: coordinates, geolocation post, date and unit first, then QUICK ADD reads the
+     footage's own post (a t.me link, the quoted X post, else the geolocation post) for title, media and source */
+  async function edGeoNew(it){
+    edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
+    buildEditor(); edScrollTop();
+    edGeoPending = it.id;
+    const filled = [];
+    const fill = ()=>{
+      if(it.lat != null) edPut('coord', (+it.lat).toFixed(6) + ', ' + (+it.lon).toFixed(6), 'coordinates', filled);
+      edPut('geoSrc', it.url, 'geolocation source', filled);
+      edPut('date', it.date, 'date', filled);
+      if(it.unit){ let d = null; try { d = FUnit.detect([it.unit], { noHandle:true }); } catch(e){} if(d && d.label) edPut('unit', d.label, 'unit', filled); }
+    };
+    fill();
+    const links = it.links || [];
+    const src = links.find(u=> /^https?:\/\/t\.me\//i.test(u))
+      || links.find(u=> /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+/i.test(u))
+      || it.url;
+    const inp = document.getElementById('ed-link-url');
+    if(src && inp){ inp.value = src; try { await edLinkRun(src); } catch(e){} }
+    if(edTab !== 'events' || edGeoPending !== it.id) return;
+    fill();
+    const title = document.querySelector('#ed-form [data-k="title"]');
+    if(title && !title.value.trim()){
+      title.value = [it.unit || '', [it.place, it.oblast ? it.oblast + ' Oblast' : ''].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
+      filled.push('title');
+    }
+    const note = document.getElementById('ed-link-status');
+    if(note){
+      const p = document.createElement('div');
+      p.className = 'ed-link-note';
+      p.textContent = 'From the geolocation report (@' + (it.geolocator || '?') + '): ' + (filled.length ? 'filled ' + filled.join(', ') : 'nothing new to fill') + '. Check it and save.';
+      note.appendChild(p);
+      if(!note.className.includes('ok')) note.className = 'ed-link-status ok';
+    }
   }
 
   function edList(){
@@ -29235,7 +29493,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261218-0030';
+  var BUILD = '20261218-1830';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
