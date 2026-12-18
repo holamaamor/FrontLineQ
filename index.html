@@ -3777,6 +3777,8 @@
   /* GEOFOUND-v4: colour chips filter the cards */
   .ed-geo-tone{ background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:9px;padding:4px 8px;margin:0 6px 5px 0;cursor:pointer;opacity:.45; }
   .ed-geo-tone.on{ opacity:1;color:#dfe6ea;border-color:#56636c; }
+  /* MTPROTO-v1: Telegram card → plain video */
+  .edm .edm-v{ position:absolute;left:3px;bottom:3px;background:#3ea6ff;color:#04121e;font-family:'IBM Plex Mono',monospace;font-size:8px;letter-spacing:.5px;padding:2px 5px;cursor:pointer;z-index:2; }
   /* GEOPREP-v1: prepared drafts on the cards */
   .ed-geo-prep{ font-size:10px;color:#9fe3a2;margin:3px 0 4px;line-height:1.45; }
   .ed-geo-prep.amb{ color:#e7b37a; }
@@ -23913,10 +23915,24 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
               : edImageHtml(m) }
             <span class="edm-x" data-mx="${i}">✕</span>
             <span class="edm-n">${i+1}</span>
+            ${flMediaKind(m)==='telegram' && FPub.hasToken() ? `<span class="edm-v" data-mv="${i}" title="Copy the post's video and show it as a plain video">▶ VIDEO</span>` : ''}
           </div>`).join('')
           : '<div class="ed-hint" style="margin:0;">No media yet.</div>';
         host.querySelectorAll('[data-mx]').forEach(b=> b.addEventListener('click', ()=>{
           edMedia.splice(+b.dataset.mx,1); draw();
+        }));
+        /* MTPROTO-v1: a Telegram card becomes the post's own video (copied into a release by the GitHub job) */
+        host.querySelectorAll('[data-mv]').forEach(b=> b.addEventListener('click', async ()=>{
+          const i = +b.dataset.mv, card = edMedia[i];
+          b.textContent = '…';
+          try {
+            const p = flTelegramParts(card);
+            const cover = flTgPoster(card) || (p && flDataBase() ? flDataBase() + flTgArchivePath(p, 'cover', 1) : '');
+            const val = await edTgToRelease(card, 1, cover);
+            if(edMedia[i] === card) edMedia[i] = val;
+            draw();
+            toast('▶ The video is being copied from Telegram — it plays in a few minutes. SAVE and PUBLISH as usual.', 6000);
+          } catch(e){ b.textContent = '▶ VIDEO'; toast('Could not start the copy: ' + ((e && e.message) || 'error')); }
         }));
       };
       draw();
@@ -25153,6 +25169,20 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     } catch(e){ return m.url; }
   }
 
+  /* MTPROTO-v1: a public post's video as a release file — the GitHub job (tg-release.yml) takes it from the web view or,
+     when Telegram hides large videos there, straight from Telegram with the inbox bot. Returns the media value
+     (release address + the cover as poster). */
+  async function edTgToRelease(link, slot, cover){
+    const p = flTelegramParts(link);
+    if(!p) throw new Error('not a public Telegram post');
+    if(!FPub.hasToken()) throw new Error('no GitHub token');
+    slot = slot >= 1 && slot <= 100 ? slot : 1;
+    const tag = 'tgv-' + new Date().toISOString().slice(0, 7);
+    const name = 'link-' + p.channel.toLowerCase() + '-' + p.post + '-' + slot + '.mp4';
+    await FPub.dispatch('tg-release.yml', { items: tag + '|https://t.me/' + p.id + '|' + slot });
+    return FPub.releaseUrl(tag, name) + (cover ? '#flvposter=' + encodeURIComponent(cover) : '');
+  }
+
   /* Keep existing Catbox uploads. Public Telegram links use the data repository
      when available, with the browser's embedded copy as a fallback. */
   async function edAddResolvedMedia(res){
@@ -25239,7 +25269,21 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       }
       if(!target.includes(val)){ target.push(val); out.added++; }
     }
-    if(tgPublic && (forceCard || (!hasVideoFile && (poster || res.videoNoFile || !items.length)))){
+    /* MTPROTO-v1: a video Telegram hides on the web (too large) is still copied as a plain video — no card */
+    if(tgPublic && !forceCard && !hasVideoFile && (poster || res.videoNoFile) && FPub.hasToken()){
+      const posters = items.filter(m=> m.poster);
+      const slots = posters.length ? posters.map(m=> ({ slot: m.slot >= 1 ? m.slot : 1, url: m.url })) : [{ slot:1, url:'' }];
+      for(const ps of slots){
+        let cover = '';
+        try { cover = await edTgArchive(res, 'cover', ps.slot, ps.url, out) || ''; } catch(e){}
+        try {
+          edLinkStatus('Asking GitHub to copy the video from Telegram into a release…', 'busy');
+          const val = await edTgToRelease(res.canonical, ps.slot, cover || ps.url);
+          if(!target.some(x=> flTgLink(x) === flTgLink(val))){ target.push(val); out.added++; out.videos++; out.release = (out.release || 0) + 1; }
+        } catch(e){ out.relErr = (e && e.message) || 'error'; forceCard = true; break; }
+      }
+    }
+    if(tgPublic && (forceCard || (!hasVideoFile && !out.release && (poster || res.videoNoFile || !items.length)))){
       const ex = target.findIndex(x=> flTgLink(x).toLowerCase() === res.canonical.toLowerCase());
       const old = ex < 0 ? '' : flTgPoster(target[ex]);
       if(!old || /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(old)){
@@ -29652,7 +29696,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261219-0110';
+  var BUILD = '20261219-0130';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
