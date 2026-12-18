@@ -3777,6 +3777,10 @@
   /* GEOFOUND-v4: colour chips filter the cards */
   .ed-geo-tone{ background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:9px;padding:4px 8px;margin:0 6px 5px 0;cursor:pointer;opacity:.45; }
   .ed-geo-tone.on{ opacity:1;color:#dfe6ea;border-color:#56636c; }
+  /* GEOPREP-v1: prepared drafts on the cards */
+  .ed-geo-prep{ font-size:10px;color:#9fe3a2;margin:3px 0 4px;line-height:1.45; }
+  .ed-geo-prep.amb{ color:#e7b37a; }
+  .ed-geo-prep.skip{ color:#9aa8b2; }
   .ed-geo-c button{ margin-left:6px;background:none;border:1px solid #2a343b;color:#9aa8b2;font-family:'IBM Plex Mono',monospace;font-size:8.5px;padding:3px 7px;cursor:pointer; }
   .ed-geo-d .ed-tg-acts button.go, .ed-geo-c button.go{ border-color:#7cc47f;color:#7cc47f; }
   .ed-geo-d .ed-tg-acts button.go:hover, .ed-geo-c button.go:hover{ background:#7cc47f;color:#04121e; }
@@ -23163,7 +23167,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   }
 
   function buildEditor(){
-    edMove = null; edFormTouched = false; edEditReady = null; edGeoPending = null;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
+    edMove = null; edFormTouched = false; edEditReady = null; edGeoPending = null; edGeoPendingGroup = null;   /* AUTOINBOX-v1: a new form — nothing moved, nothing typed yet */
     edStorageInfo();
     const tabs = document.getElementById('ed-tabs');
     tabs.innerHTML = Object.entries(ED_SCHEMA).map(([k,s])=>
@@ -24545,7 +24549,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     /* AUTOINBOX-v1: a post moved from its AUTO event to Ambargo / Desk — the event goes once the new record is saved */
     let moved = '';
     if(edMove && !wasEdit && edMove.tab === edTab && edTab !== 'events') moved = edAutoDrop(edMove.rec) ? ' — its AUTO event was removed' : '';
-    if(edGeoPending && !wasEdit && edTab === 'events'){ edGeoMark(edGeoPending, 'added'); edGeoPending = null; }
+    if(edGeoPending && !wasEdit && edTab === 'events'){ (edGeoPendingGroup || [edGeoPending]).forEach(id=> edGeoMark(id, 'added')); edGeoPending = null; edGeoPendingGroup = null; }
     edMove = null;
     edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
     if(opts.auto) toast('AUTO: event saved — “' + String(rec.title || '').slice(0, 60) + '”', 4000);
@@ -24567,6 +24571,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   let edLinkBusy = false, edTgBusy = false, edTgState = null;
   let edTgUsing = 0, edMove = null, edFormTouched = false, edPristine = '';   /* AUTOINBOX-v1 */
   let edGeoPending = null;   /* GEOFOUND-v1: the geolocation a new event is being written from */
+  let edGeoPendingGroup = null;   /* GEOPREP-v1: every geolocation that event covers (one post, several placemarks) */
   /* AUTOREADY-v1: what AUTO prepared waits here, outside the site, until it is published by hand */
   const ED_READY_K = 'flAutoReady';
   let edReady = (()=>{ try { const a = JSON.parse(flkGet(ED_READY_K) || '[]'); return Array.isArray(a) ? a : []; } catch(e){ return []; } })();
@@ -26839,6 +26844,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
      What was added or dismissed is remembered per browser (flGeoState).
      =================================================================== */
   let edGeoData = null, edGeoLoad = null, edGeoRefs = [], edGeoShow = 40, edGeoQ = '';
+  /* GEOPREP-v1: drafts prepared for the entries not in Frontlines (geo/prep.json): id → { c, t, y, m, v, ids } */
+  let edGeoPrep = null;
   const ED_GEO_TONES = ['ok', 'blue', 'new'];
   function edGeoTones(){ const v = flkGet('flGeoTones'); return new Set(v == null ? ED_GEO_TONES : String(v).split(',').filter(t=> ED_GEO_TONES.includes(t))); }
   const edGeoTone = m=> m.how === 'link' ? (m.r.geos.length ? 'ok' : 'blue') : 'new';
@@ -26846,8 +26853,14 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function edGeoMark(id, v){ const st = edGeoState(); if(v) st[id] = v; else delete st[id]; flkSet('flGeoState', JSON.stringify(st)); }
   function edGeoFetch(force){
     if(edGeoLoad && !force) return edGeoLoad;
+    const prepLoad = flFetchJson('geo/prep.json').then(p=>{
+      const mp = new Map();
+      ((p && p.groups) || []).forEach(g=>{ if(g && Array.isArray(g.ids)) g.ids.forEach(id=> mp.set(id, g)); });
+      edGeoPrep = mp;
+    }).catch(()=>{ edGeoPrep = new Map(); });
     edGeoLoad = flFetchJson('geo/found.json')
       .then(d=>{ edGeoData = d && Array.isArray(d.items) ? d : { items:[] }; })
+      .then(()=> prepLoad)
       .catch(()=>{ edGeoData = { items:[], error:true }; })
       .then(()=>{ edGeoRender(); return edGeoData; });
     return edGeoLoad;
@@ -26952,6 +26965,16 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     } else { status = '➕ Not in Frontlines.'; cls = 'warn'; }
     const tone = cls === 'ok' ? 'g-ok' : cls === 'blue' ? 'g-blue' : 'g-new';
     const unit = edEsc(it.unit || it.unit_tr || 'unit not named');   /* as the source wrote it, not translated */
+    /* GEOPREP-v1: what was prepared for an entry not in Frontlines */
+    const pg = tone === 'g-new' && edGeoPrep ? edGeoPrep.get(it.id) : null;
+    let prepHtml = '', canNew = m.how === 'none' || m.how === 'maybe';
+    if(pg){
+      const host = u=> String(u || '').replace(/^https?:\/\/(www\.)?/, '').slice(0, 40);
+      if(pg.c === 'E') prepHtml = `<div class="ed-geo-prep">📝 READY: <b>${edEsc(pg.t)}</b> · ${edEsc(pg.y || '')}${pg.m ? ' · main source ' + edEsc(host(pg.m)) : ' · footage post unknown'}${pg.ids.length > 1 ? ' · ' + pg.ids.length + ' locations in one event' : ''}</div>`;
+      else if(pg.c === 'A'){ prepHtml = `<div class="ed-geo-prep amb">🎯 AMBARGO — a strike inside Russia, not a Frontlines event: <b>${edEsc(pg.t)}</b> (${edEsc((typeof AMB_TYPES !== 'undefined' && AMB_TYPES[pg.y] || {}).label || pg.y || '')}). The point is where it was filmed from, not the target.</div>`; canNew = false; }
+      else if(pg.c === 'R'){ prepHtml = `<div class="ed-geo-prep skip">🇷🇺 Russian-side footage (${edEsc(pg.t)}) — DISMISS it.</div>`; canNew = false; }
+      else if(pg.c === 'X'){ prepHtml = `<div class="ed-geo-prep skip">⏭ Skip: ${edEsc(pg.t)}.</div>`; canNew = false; }
+    }
     const links = (it.links || []).filter(u=> !/^https?:\/\/geoconfirmed\.org\//i.test(u)).slice(0, 4).map(u=> `<a href="${edEsc(safeUrl(u))}" target="_blank" rel="noopener">${edEsc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 42))}</a>`).join(' · ');
     return `<div class="ed-tg-d ed-geo-d ${tone}${st ? ' used' : ''}" data-geo="${edEsc(it.id)}">
       <div class="ed-tg-top"><b>${unit}</b>${it.side === 'unclear' ? ' <span class="ed-geo-unc">SIDE UNCLEAR</span>' : ''}
@@ -26962,9 +26985,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           : edEsc(it.plus || it.coords_text || 'no coordinates in the post')} · geo <a href="${edEsc(safeUrl(it.url))}" target="_blank" rel="noopener">@${edEsc(it.geolocator || 'post')}</a>${/^[0-9a-f-]{36}$/.test(it.gc || '') ? ` · <a href="https://geoconfirmed.org/ukraine/${it.gc}" target="_blank" rel="noopener">GeoConfirmed</a>` : ''}</div>
       ${links ? `<div class="ed-geo-links">${links}</div>` : ''}
       <div class="ed-tg-auto ${cls}">${status}</div>
+      ${prepHtml}
       ${st ? `<div class="ed-tg-auto ok">${st === 'dismissed' ? 'Dismissed.' : '✓ Added.'}</div>` : ''}
       <div class="ed-tg-acts">
-        ${acts}${m.how === 'none' || m.how === 'maybe' ? '<button data-gnew="1">→ NEW EVENT</button>' : ''}
+        ${acts}${canNew ? (pg && pg.c === 'E' ? '<button class="go" data-gnew="1">→ NEW EVENT (READY)</button>' : '<button data-gnew="1">→ NEW EVENT</button>') : ''}
         ${st ? '<button data-gundo="1">BACK TO NEW</button>' : '<button class="del" data-gdel="1">DISMISS</button>'}
       </div>
     </div>`;
@@ -27106,11 +27130,30 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
      FOOTAGE's own post (GeoConfirmed's original source — a t.me link first; never the geolocation post unless it is
      the footage's own post) for title, media and the main source; the geolocation post's photos go to geo photos */
   async function edGeoNew(it){
-    edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = []; edThread = [];
+    /* GEOPREP-v1: a prepared draft gives the title, type, video flag and footage post; the other placemarks of the
+       same post become "more geolocations" of this one event */
+    const pgAll = edGeoPrep ? edGeoPrep.get(it.id) : null;
+    const prep = pgAll && pgAll.c === 'E' ? pgAll : null;
+    const all = (edGeoData && edGeoData.items) || [];
+    const sibs = prep ? prep.ids.filter(x=> x !== it.id).map(x=> all.find(y=> y.id === x)).filter(Boolean) : [];
+    const more = sibs.filter(s=> s.lat != null && s.lon != null).map(s=> ({
+      src: edGeoNorm(s.url) !== edGeoNorm(it.url) ? s.url : (/^[0-9a-f-]{36}$/.test(s.gc || '') ? 'https://geoconfirmed.org/ukraine/' + s.gc : s.url),
+      coord: (+s.lat).toFixed(6) + ', ' + (+s.lon).toFixed(6), media: [] }));
+    edTab = 'events'; edEditIndex = null; edMedia = []; edGeo = []; edGeoMore = more; edThread = [];
     buildEditor(); edScrollTop();
     edGeoPending = it.id;
+    edGeoPendingGroup = prep ? prep.ids.slice() : null;
     const filled = [];
     const fill = ()=>{
+      if(prep){
+        edPut('title', prep.t, 'title', filled);
+        /* the type select always has a value, so it is set directly (once); QUICK ADD's keyword guess then leaves it */
+        const ts = document.querySelector('#ed-form [data-k="type"]');
+        if(ts && ts.dataset.touched !== '1' && Array.prototype.some.call(ts.options, o=> o.value === prep.y)){
+          ts.value = prep.y; ts.dataset.touched = '1'; ts.dispatchEvent(new Event('change', { bubbles:true })); filled.push('event type');
+        }
+        if(prep.v) edPut('video', '1', 'has video', filled);
+      }
       if(it.lat != null) edPut('coord', (+it.lat).toFixed(6) + ', ' + (+it.lon).toFixed(6), 'coordinates', filled);
       edPut('geoSrc', it.url, 'geolocation source', filled);
       edPut('date', it.date, 'date', filled);
@@ -27120,7 +27163,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const isTg = u=> /^https?:\/\/t\.me\//i.test(u);
     const isX = u=> /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+/i.test(u);
     const srcs = (it.src || []).filter(u=> /^https?:\/\//i.test(u));
-    const src = srcs.find(isTg) || srcs.find(isX) || srcs[0] || (it.links || []).find(isTg) || '';
+    const src = prep ? (prep.m || '') : (srcs.find(isTg) || srcs.find(isX) || srcs[0] || (it.links || []).find(isTg) || '');
     const inp = document.getElementById('ed-link-url');
     if(src && inp){ inp.value = src; try { await edLinkRun(src); } catch(e){} }
     if(edTab !== 'events' || edGeoPending !== it.id) return;
@@ -27137,7 +27180,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(note){
       const p = document.createElement('div');
       p.className = 'ed-link-note';
-      p.textContent = 'From the geolocation report (@' + (it.geolocator || '?') + '): ' + (filled.length ? 'filled ' + filled.join(', ') : 'nothing new to fill') + '.'
+      p.textContent = 'From the geolocation report (@' + (it.geolocator || '?') + ')' + (prep ? ', prepared draft' : '') + ': ' + (filled.length ? 'filled ' + filled.join(', ') : 'nothing new to fill') + '.'
+        + (more.length ? ' ' + more.length + ' more location' + (more.length > 1 ? 's' : '') + ' of the same post added under MORE GEOLOCATIONS.' : '')
         + (src ? '' : ' The footage’s own post is not known — paste it into QUICK ADD for the main source and media.') + ' Check it and save.';
       note.appendChild(p);
       if(!note.className.includes('ok')) note.className = 'ed-link-status ok';
@@ -29587,7 +29631,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261218-2320';
+  var BUILD = '20261219-0000';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
