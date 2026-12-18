@@ -9888,6 +9888,8 @@ const FPub = (()=>{
     return 'https://raw.githubusercontent.com/' + c.repo.replace(/^\/+|\/+$/g, '') + '/' + encodeURIComponent(c.branch) + '/' + enc(path);
   }
   function rawUrl(path){ const c = load(); return 'https://raw.githubusercontent.com/' + c.repo.replace(/^\/+|\/+$/g, '') + '/' + encodeURIComponent(c.branch) + '/' + enc(path); }
+  /* RELEASES-v1: a file in a GitHub release of the data repository (videos: they do not count against the repository's size) */
+  function releaseUrl(tag, name){ const c = load(); return 'https://github.com/' + c.repo.replace(/^\/+|\/+$/g, '') + '/releases/download/' + encodeURIComponent(tag) + '/' + encodeURIComponent(name); }
   /* start a GitHub Actions workflow of the data repository (tg-video.yml: Telegram videos over 20 MB) */
   async function dispatch(workflow, inputs){
     const c = load();
@@ -9913,7 +9915,7 @@ const FPub = (()=>{
     const open = r.json.workflow_runs.filter(w=> w.status !== 'completed');
     return { running: open.filter(w=> w.status === 'in_progress').length, waiting: open.filter(w=> w.status !== 'in_progress').length };
   }
-  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, rawUrl, dispatch, lastRun, activeRuns, _t:{ toB64, payload } };
+  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, rawUrl, releaseUrl, dispatch, lastRun, activeRuns, _t:{ toB64, payload } };
 })();
 
 /* PUBLISH paneli (editörden açılır) */
@@ -25162,7 +25164,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const hasVideoFile = items.some(m=> m.kind === 'video');
     const tgPublic = res.platform === 'telegram' && flTelegramParts(res.canonical);
     const target = edMedia;
-    let n = 0, hostDown = false;
+    let n = 0, hostDown = false, forceCard = false;
     for(const m of items){
       n++;
       if(m.poster) continue;                 /* kapak aşağıda, Telegram kartıyla birlikte eklenir */
@@ -25178,8 +25180,23 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           val = u2; out.hosted = (out.hosted || 0) + 1;
         } catch(e){ out.hostErr = (e && e.message) || 'error'; }
       }
-      /* not on Catbox: copy Telegram's (expiring) CDN video into the GitHub data repository */
-      if(m.kind === 'video' && res.platform === 'telegram' && val === m.url && /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(m.url) && FPub.hasToken()){
+      /* RELEASES-v1: not on Catbox — a public post's video is copied by a GitHub job (tg-release.yml) into a release of the
+         data repository: release files do not grow the repository. The record links the release file at once; the job
+         fills it within a few minutes (and a sweep every 30 minutes retries). If the job cannot be started, the post is
+         shown as a Telegram card instead — nothing is uploaded into the repository itself. */
+      if(m.kind === 'video' && res.platform === 'telegram' && val === m.url && /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(m.url) && FPub.hasToken() && tgPublic){
+        const slot = m.slot >= 1 && m.slot <= 100 ? m.slot : 1;
+        const tag = 'tgv-' + new Date().toISOString().slice(0, 7);
+        const name = 'link-' + tgPublic.channel.toLowerCase() + '-' + tgPublic.post + '-' + slot + '.mp4';
+        edLinkStatus('Asking GitHub to copy the video into a release…', 'busy');
+        try {
+          await FPub.dispatch('tg-release.yml', { items: tag + '|https://t.me/' + tgPublic.id + '|' + slot });
+          val = FPub.releaseUrl(tag, name);
+          out.release = (out.release || 0) + 1;
+        } catch(e){ out.relErr = (e && e.message) || 'error'; forceCard = true; continue; }
+      }
+      /* not on Catbox, not a public post: copy Telegram's (expiring) CDN video into the GitHub data repository */
+      if(m.kind === 'video' && res.platform === 'telegram' && val === m.url && /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(m.url) && FPub.hasToken() && !tgPublic){
         edLinkStatus('Downloading the video from Telegram…', 'busy');
         try {
           const vb = await FLink.fetchVideoBlob(m.url);
@@ -25222,7 +25239,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       }
       if(!target.includes(val)){ target.push(val); out.added++; }
     }
-    if(tgPublic && !hasVideoFile && (poster || res.videoNoFile || !items.length)){
+    if(tgPublic && (forceCard || (!hasVideoFile && (poster || res.videoNoFile || !items.length)))){
       const ex = target.findIndex(x=> flTgLink(x).toLowerCase() === res.canonical.toLowerCase());
       const old = ex < 0 ? '' : flTgPoster(target[ex]);
       if(!old || /telesco\.pe|cdn-?telegram|telegram-cdn/i.test(old)){
@@ -25316,6 +25333,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const bits = [];
       if(mi.hosted) bits.push(mi.hosted + ' video' + (mi.hosted > 1 ? 's' : '') + ' copied to Catbox');
       if(mi.github) bits.push(mi.github + ' video' + (mi.github > 1 ? 's' : '') + ' copied to your GitHub data repository — the site plays it from there');
+      if(mi.release) bits.push(mi.release + ' video' + (mi.release > 1 ? 's are' : ' is') + ' being copied by a GitHub job into a release of the data repository — it plays on the site in a few minutes');
+      if(mi.relErr) bits.push('The release copy could not be started (' + edEsc(mi.relErr) + ') — the post is shown as a Telegram card instead');
       if(mi.ghLater) bits.push(mi.ghLater + ' photo/video file' + (mi.ghLater > 1 ? 's are' : ' is') + ' being copied by a GitHub job — they show on the site in a few minutes, after PUBLISH at the latest within half an hour (a message appears here when they are ready)');
       if(mi.ghErr) bits.push('GitHub copy of the video failed (' + edEsc(mi.ghErr) + ') — kept Telegram\'s own link, which may expire');
       if(mi.noVideoFile) bits.push('tip: Telegram shows no video file for this post on the web; forward the post itself (not its link) to your bot — a GitHub job then copies the video at any size');
@@ -26430,6 +26449,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         mi.added += m3.added; mi.saved += m3.saved; mi.videos += m3.videos; mi.embedCard = m3.embedCard; mi.poster = m3.poster;
         mi.hosted = (mi.hosted || 0) + (m3.hosted || 0); if(m3.hostErr) mi.hostErr = m3.hostErr;
         mi.github = (mi.github || 0) + (m3.github || 0); if(m3.ghErr) mi.ghErr = m3.ghErr; if(m3.noVideoFile) mi.noVideoFile = true;
+        mi.release = (mi.release || 0) + (m3.release || 0); if(m3.relErr) mi.relErr = m3.relErr;
         mi.hostedImg = (mi.hostedImg || 0) + (m3.hostedImg || 0); if(m3.imgHostErr) mi.imgHostErr = m3.imgHostErr;
         if(m3.added) res.notes.push('Media taken from the public post link instead.');
       }
@@ -26441,6 +26461,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       mi.added += m4.added; mi.saved += m4.saved; mi.failed += m4.failed; mi.videos += m4.videos;
       mi.hosted = (mi.hosted || 0) + (m4.hosted || 0); if(m4.hostErr) mi.hostErr = m4.hostErr;
       mi.github = (mi.github || 0) + (m4.github || 0); if(m4.ghErr) mi.ghErr = m4.ghErr; if(m4.noVideoFile) mi.noVideoFile = true;
+      mi.release = (mi.release || 0) + (m4.release || 0); if(m4.relErr) mi.relErr = m4.relErr;
       mi.hostedImg = (mi.hostedImg || 0) + (m4.hostedImg || 0); if(m4.imgHostErr) mi.imgHostErr = m4.imgHostErr;
     }
     /* video dosyası siteye girmediyse (büyük / indirilemedi) Telegram'ın kendi kapak görselini al */
@@ -29631,7 +29652,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261219-0000';
+  var BUILD = '20261219-0110';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
