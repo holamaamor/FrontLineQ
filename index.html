@@ -6637,9 +6637,27 @@ function flTgPreview(u){
   return flTgPoster(u) || (p && flDataBase() ? flDataBase() + flTgArchivePath(p, 'cover', 1) : '');
 }
 /* Videos the Telegram inbox job copied (media/tg/<name>.mp4) have a cover frame next to them: <name>-t.jpg */
+/* HIRESCOVER-v1: Ambargo's copied videos (amb/media/<name>.mp4) have one too; videos on X / Catbox without a cover
+   in their record take the one listed in media/posters.json (loaded with the data) */
+const FL_POSTERS = {};
 function flAutoPoster(src){
-  const m = /^(https:\/\/raw\.githubusercontent\.com\/[^?#\s]+\/media\/tg\/[A-Za-z0-9_-]+)\.mp4$/i.exec(String(src || ''));
-  return m ? m[1] + '-t.jpg' : '';
+  const s = String(src || '');
+  const m = /^(https:\/\/raw\.githubusercontent\.com\/[^?#\s]+\/(?:media\/tg|amb\/media)\/[A-Za-z0-9_-]+)\.mp4$/i.exec(s);
+  if(m) return m[1] + '-t.jpg';
+  const p = FL_POSTERS[s];
+  return (typeof p === 'string' && /^https:\/\/raw\.githubusercontent\.com\/holamaamor\/frontlineq-data\/main\/media\/x\/[A-Za-z0-9_-]+\.jpg$/.test(p)) ? p : '';
+}
+function flApplyPosters(map){
+  try {
+    if(!map || typeof map !== 'object') return;
+    Object.keys(map).forEach(k=>{ if(k !== '_note' && typeof map[k] === 'string') FL_POSTERS[k] = map[k]; });
+    document.querySelectorAll('video').forEach(v=>{
+      if(v.getAttribute('poster') || v.getAttribute('data-poster')) return;
+      const src = v.getAttribute('src') || v.getAttribute('data-src') || '';
+      const p = flAutoPoster(src.split('#')[0]);
+      if(p) v.setAttribute(v.getAttribute('data-src') && !v.getAttribute('src') ? 'data-poster' : 'poster', p);
+    });
+  } catch(e){}
 }
 function flVideoAttrs(u, lazy = false){
   const src = String(u || '').split('#flvposter=')[0];
@@ -9836,6 +9854,7 @@ function flLoadRemote(){
   const autoP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('auto.json');
   const designP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('design.json');
   const ambP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('ambargo.json');
+  try { if(!custom) flFetchJson('media/posters.json').then(flApplyPosters).catch(()=>{}); } catch(e){}   /* HIRESCOVER-v1 */
   Promise.all([ dataP.catch(err=>{ console.info('[FL] uzak veri yok veya okunamadı:', err.message); return null; }),
                 autoP.catch(err=>{ console.info('[FL] auto.json yok veya okunamadı:', err.message); return null; }),
                 designP.catch(err=>{ console.info('[FL] design.json yok veya okunamadı:', err.message); return null; }),
@@ -25495,6 +25514,10 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         const cover = await edTgArchive(res, 'cover', m.slot || 1, m.thumb, out) || m.thumb;
         val += '#flvposter=' + encodeURIComponent(cover);
       }
+      /* HIRESCOVER-v1: an X video keeps X's own full-size thumbnail as its cover (without one a phone shows a black tile) */
+      else if(m.kind === 'video' && m.thumb && /^https:\/\/pbs\.twimg\.com\//.test(m.thumb) && val.indexOf('#flvposter=') < 0){
+        val += '#flvposter=' + encodeURIComponent(m.thumb);
+      }
       if(!target.includes(val)){ target.push(val); out.added++; }
     }
     /* MTPROTO-v1: a video Telegram hides on the web (too large) is still copied as a plain video — no card */
@@ -29925,7 +29948,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261219-2030';
+  var BUILD = '20261219-2215';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
