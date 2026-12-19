@@ -9543,6 +9543,7 @@ function flApplyRemote(data){
   try { resync = !!(data.sync && typeof data.sync === 'string' && FL_USER.eventsOwn && FL_USER.rsync !== data.sync); } catch(e){}
   did.events  = flRemoteStore('events',  EVENTS,       data.events,  false, resync);
   if(resync){ try { FL_USER.rsync = data.sync; localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){} }
+  try { if(typeof window.__flReadyPrune === 'function') window.__flReadyPrune(); } catch(e){}   /* READYSYNC-v1 */
   if(flEvClean()) did.events = true;
   did.ambargo = flRemoteStore('ambargo', AMBARGO_DATA, data.ambargo, false);
   did.desk    = flRemoteStore('desk',    DESK_FEED,    data.desk,    true);
@@ -24794,10 +24795,42 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     try { localStorage.setItem(ED_READY_K, JSON.stringify(edReady)); }
     catch(e){ toast('The browser storage is full — the READY list could not be saved. Publish or discard some ready items.', 9000); }
   }
+  /* READYSYNC-v1: READY is kept per device — an item published from another device (or already in Frontlines)
+     leaves READY here too: same inbox post (_tg), or the same main source and date */
+  function edReadyPrune(quiet){
+    try {
+      if(!edReady.length || typeof EVENTS === 'undefined' || !Array.isArray(EVENTS)) return 0;
+      const tg = new Set(), sd = new Set();
+      EVENTS.forEach(e=>{
+        if(!e || typeof e !== 'object') return;
+        if(e._tg) tg.add(String(e._tg));
+        const s = flSrcKey(e.mainSrc);
+        if(s) sd.add(s + '|' + e.date);
+      });
+      const keep = edReady.filter(r=>{
+        if(!r) return false;
+        if(r._tg && tg.has(String(r._tg))) return false;
+        const s = flSrcKey(r.mainSrc);
+        return !(s && sd.has(s + '|' + r.date));
+      });
+      const n = edReady.length - keep.length;
+      if(!n) return 0;
+      if(edEditReady && !keep.includes(edEditReady)) return 0;   /* an item open in the form stays until the form is closed */
+      edReady.length = 0; keep.forEach(r=> edReady.push(r));
+      edReadySave();
+      try { edReadyRender(); } catch(e){}
+      if(!quiet) toast(n + ' item' + (n > 1 ? 's' : '') + ' already in Frontlines left READY TO PUBLISH.', 6000);
+      return n;
+    } catch(e){ return 0; }
+  }
+  window.__flReadyPrune = edReadyPrune;
   /* AUTO events that builds 20261217-2330/2345 put straight into Frontlines, and that were not published since,
      go back to READY — at page start, before anything can publish them */
   let edReadyMigrated = 0;
   (function edReadyMigrate(){
+    /* READYSYNC-v1: turned off. It compared with THIS device's last publish time, so events published from another
+       device were taken out of Frontlines into READY again (and a publish from here would then have dropped them). */
+    return;
     try {
       const lastT = +FPub.load().lastT || 0;
       const isNew = e=> e && e._auto && +e._auto > lastT;
@@ -29892,7 +29925,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261219-1945';
+  var BUILD = '20261219-2030';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
