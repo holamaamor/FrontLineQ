@@ -9433,7 +9433,7 @@ function flRemoteStore(name, target, remote, front, resync){
       else { target.push(r); if(Array.isArray(FL_USER[name])) FL_USER[name].push(r); }
     });
     FL_USER.rseen[name] = Array.from(known);
-    try { localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){}
+    try { localStorage.setItem(FL_STORE, flUserJson()); } catch(e){}
   } catch(e){ console.warn('[FL] remote merge', name, e); }
   return added > 0;
 }
@@ -9514,6 +9514,60 @@ function flEvDedupe(list, gone){
   if(n){ list.length = 0; fin.forEach(r=> list.push(r)); }
   return n;
 }
+/* GEOEV-v1: GeoConfirmed's 2026 front-line geolocations, made into events, live in geo/events.json in the data
+   repository (thousands of them — the editor's browser storage could not hold them). They show like any event but
+   are not kept on this device nor published with data.json: each is marked _gxf and carries its id in _gx.
+   Editing one makes it this device's own event (published; the file's copy is then skipped); deleting one puts its
+   id in FL_USER.gxGone, published as data.json "gxGone", so it never comes back on any device. A file event whose
+   main source is already the main source of an event on the site is skipped too. */
+let FL_GX = null;
+function flGxGone(remote){
+  try {
+    if(!Array.isArray(FL_USER.gxGone)) FL_USER.gxGone = [];
+    if(Array.isArray(remote)){
+      const have = new Set(FL_USER.gxGone);
+      remote.forEach(id=>{ if(typeof id === 'string' && /^gx-[a-f0-9]{6,40}$/.test(id) && !have.has(id)){ have.add(id); FL_USER.gxGone.push(id); } });
+    }
+    return new Set(FL_USER.gxGone);
+  } catch(e){ return new Set(); }
+}
+function flGxForget(id){
+  try {
+    if(typeof id !== 'string' || !/^gx-[a-f0-9]{6,40}$/.test(id)) return;
+    if(!Array.isArray(FL_USER.gxGone)) FL_USER.gxGone = [];
+    if(FL_USER.gxGone.indexOf(id) < 0) FL_USER.gxGone.push(id);
+  } catch(e){}
+}
+function flGxMerge(){
+  if(!Array.isArray(FL_GX) || typeof EVENTS === 'undefined' || !Array.isArray(EVENTS)) return false;
+  let had = 0;
+  for(let i = EVENTS.length - 1; i >= 0; i--) if(EVENTS[i] && EVENTS[i]._gxf){ EVENTS.splice(i, 1); had++; }
+  const own = new Set(), srcs = new Set();
+  EVENTS.forEach(e=>{ if(!e || typeof e !== 'object') return; if(e._gx) own.add(e._gx); const k = flSrcKey(e.mainSrc); if(k) srcs.add(k); });
+  const gone = flGxGone(null);
+  let n = 0;
+  FL_GX.forEach(r=>{
+    if(!r || typeof r !== 'object' || typeof r._gx !== 'string' || own.has(r._gx) || gone.has(r._gx)) return;
+    const k = flSrcKey(r.mainSrc);
+    if(k && srcs.has(k)) return;
+    EVENTS.push(Object.assign({}, r, { _gxf:true }));
+    n++;
+  });
+  return n > 0 || had > 0;
+}
+function flGxLoad(data){
+  try {
+    const list = data && Array.isArray(data.events) ? data.events : null;
+    if(!list) return false;
+    FL_GX = list;
+    if(!flGxMerge()) return false;
+    const run = fn=>{ try { if(typeof window[fn] === 'function') window[fn](); } catch(err){ console.warn('[FL] ' + fn, err); } };
+    ['fitFrontsToEvents','rebuildEventMarkers','renderFeed','calRender','flReapplyDesign'].forEach(run);
+    console.info('[FL] geo/events.json: ' + EVENTS.filter(e=> e && e._gxf).length + ' geolocation events shown');
+    return true;
+  } catch(e){ console.warn('[FL] geo/events.json', e); return false; }
+}
+
 /* EVSYNC-v1: the server's "removed" list is kept on this device (and published back) so a deleted record never returns */
 function flEvGone(remote){
   try {
@@ -9534,15 +9588,21 @@ function flEvClean(){
   let n = 0;
   try {
     const gone = flEvGone(null);
+    if(Array.isArray(FL_USER.events) && FL_USER.events.some(e=> e && e._gxf)) FL_USER.events = FL_USER.events.filter(e=> !(e && e._gxf));   /* GEOEV-v1 */
     if(Array.isArray(FL_USER.events)) n += flEvDedupe(FL_USER.events, gone);
     if(typeof EVENTS !== 'undefined' && Array.isArray(EVENTS)){
+      const gx = EVENTS.filter(e=> e && e._gxf);
       if(FL_USER.eventsOwn && Array.isArray(FL_USER.events)){
-        if(n || EVENTS.length !== FL_USER.events.length){ EVENTS.length = 0; FL_USER.events.forEach(r=> EVENTS.push(r)); }
-      } else n += flEvDedupe(EVENTS, gone);
+        if(n || EVENTS.length - gx.length !== FL_USER.events.length){ EVENTS.length = 0; FL_USER.events.forEach(r=> EVENTS.push(r)); gx.forEach(r=> EVENTS.push(r)); }
+      } else {
+        const mine = EVENTS.filter(e=> !(e && e._gxf));
+        const k = flEvDedupe(mine, gone);
+        if(k){ n += k; EVENTS.length = 0; mine.forEach(r=> EVENTS.push(r)); gx.forEach(r=> EVENTS.push(r)); }
+      }
     }
     if(n){
       console.info('[FL] EVSYNC: ' + n + ' duplicate / removed event record(s) cleaned');
-      try { localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){}
+      try { localStorage.setItem(FL_STORE, flUserJson()); } catch(e){}
     }
   } catch(e){ console.warn('[FL] EVSYNC', e); }
   return n;
@@ -9553,6 +9613,7 @@ function flApplyRemote(data){
   const did = { events:false, ambargo:false, desk:false, losses:false };
 
   flEvGone(data.removed);                            /* EVSYNC-v1 */
+  flGxGone(data.gxGone);                             /* GEOEV-v1 */
   /* EVSYNC-v2: data.json "sync" — when it changes, this device takes every published event it does not have, once,
      even ones it had marked as seen (a device whose first sync came with an old copy of data.json had skipped
      newer events for good). Copies are merged by EVSYNC-v1 right after. */
@@ -9560,9 +9621,10 @@ function flApplyRemote(data){
   try { if(data.sync && typeof data.sync === 'string') window.__flSync = data.sync; } catch(e){}
   try { resync = !!(data.sync && typeof data.sync === 'string' && FL_USER.eventsOwn && FL_USER.rsync !== data.sync); } catch(e){}
   did.events  = flRemoteStore('events',  EVENTS,       data.events,  false, resync);
-  if(resync){ try { FL_USER.rsync = data.sync; localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){} }
+  if(resync){ try { FL_USER.rsync = data.sync; localStorage.setItem(FL_STORE, flUserJson()); } catch(e){} }
   try { if(typeof window.__flReadyPrune === 'function') window.__flReadyPrune(); } catch(e){}   /* READYSYNC-v1 */
   if(flEvClean()) did.events = true;
+  if(flGxMerge()) did.events = true;                 /* GEOEV-v1 */
   did.ambargo = flRemoteStore('ambargo', AMBARGO_DATA, data.ambargo, false);
   did.desk    = flRemoteStore('desk',    DESK_FEED,    data.desk,    true);
   if(Array.isArray(data.losses) && data.losses.length){
@@ -9750,7 +9812,7 @@ function flApplyAuto(a){
         if(FL_USER.autoLossDate !== l.date){            /* yeni günlük rakam, eski elle düzeltmelerin yerini alır */
           if(Array.isArray(FL_USER.losses)) FL_USER.losses = FL_USER.losses.filter(o=> !l.items.some(x=> x.label === o.label));
           FL_USER.autoLossDate = l.date;
-          localStorage.setItem(FL_STORE, JSON.stringify(FL_USER));
+          localStorage.setItem(FL_STORE, flUserJson());
         } else fresh = false;
         if(!fresh && Array.isArray(FL_USER.losses)) FL_USER.losses.forEach(o=>{    /* aynı gün: bu cihazdaki düzeltmeler geçerli */
           const t = LOSSES_DATA.find(x=> x.label === o.label); if(t) Object.assign(t, o);
@@ -9855,6 +9917,7 @@ function flLoadRemote(){
   const designP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('design.json');
   const ambP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('ambargo.json');
   try { if(!custom) flFetchJson('media/posters.json').then(flApplyPosters).catch(()=>{}); } catch(e){}   /* HIRESCOVER-v1 */
+  const gxP = custom ? Promise.reject(new Error('custom data url')) : flFetchJson('geo/events.json');   /* GEOEV-v1 */
   Promise.all([ dataP.catch(err=>{ console.info('[FL] uzak veri yok veya okunamadı:', err.message); return null; }),
                 autoP.catch(err=>{ console.info('[FL] auto.json yok veya okunamadı:', err.message); return null; }),
                 designP.catch(err=>{ console.info('[FL] design.json yok veya okunamadı:', err.message); return null; }),
@@ -9870,6 +9933,7 @@ function flLoadRemote(){
       try { if(a) flApplyAuto(a); } catch(e){ console.warn('[FL] auto.json uygulanamadı', e); }
       try { if(amb) flApplyAmbPatch(amb); } catch(e){ console.warn('[FL] ambargo.json uygulanamadı', e); }
       try { if(g && window.FLDesign) console.info('[FL] design.json: ' + window.FLDesign.sync(g)); } catch(e){ console.warn('[FL] design.json uygulanamadı', e); }
+      return gxP.then(gx=> flGxLoad(gx)).catch(err=> console.info('[FL] geo/events.json yok veya okunamadı:', err && err.message));
     })
     .then(()=>{ window.__flRemoteDone = true; });
 }
@@ -9898,7 +9962,8 @@ const FPub = (()=>{
     return { updated: stamp(),
              ...(gone ? { removed: gone } : {}),
              ...((window.__flSync || FL_USER.rsync) ? { sync: String(window.__flSync || FL_USER.rsync) } : {}),   /* EVSYNC-v2: keep it for devices not synced yet */
-             events:  (typeof EVENTS !== 'undefined') ? EVENTS : [],
+             events:  (typeof EVENTS !== 'undefined') ? EVENTS.filter(e=> !(e && e._gxf)) : [],   /* GEOEV-v1 */
+             ...((Array.isArray(FL_USER.gxGone) && FL_USER.gxGone.length) ? { gxGone: FL_USER.gxGone } : {}),
              ambargo: (typeof AMBARGO_DATA !== 'undefined') ? AMBARGO_DATA : [],
              desk:    (typeof DESK_FEED !== 'undefined') ? DESK_FEED : [],
              losses:  (typeof LOSSES_DATA !== 'undefined') ? LOSSES_DATA : [] };
@@ -10186,6 +10251,12 @@ function fpubOpen(){
 
 
 const FL_STORE = 'flContent';
+/* GEOEV-v1: events shown from geo/events.json (_gxf) are never written to this device's storage */
+function flUserJson(){
+  return JSON.stringify(FL_USER, function(k, v){
+    return (k === 'events' && Array.isArray(v)) ? v.filter(e=> !(e && e._gxf)) : v;
+  });
+}
 
 /* =====================================================================
    FL_SEED — dosyaya gömülü içerik.
@@ -10209,13 +10280,13 @@ const FL_USER = (()=>{
 })();
 function flSaveUser(){
   try {
-    localStorage.setItem(FL_STORE, JSON.stringify(FL_USER));
+    localStorage.setItem(FL_STORE, flUserJson());
     return true;
   } catch(e){
     /* Kota aşıldı — sessizce kaybetmek yerine haber ver.
        En sık nedeni gömülü büyük video. */
     let mb = 0;
-    try { mb = new Blob([JSON.stringify(FL_USER)]).size/1048576; } catch(_){}
+    try { mb = new Blob([flUserJson()]).size/1048576; } catch(_){}
     const msg = 'Browser storage is full (' + mb.toFixed(1) + ' MB). '
       + 'Your last change was NOT saved. Large embedded videos are the usual cause — '
       + 'remove one, or host it elsewhere and paste the URL instead. '
@@ -12312,7 +12383,7 @@ if(!Array.isArray(FL_USER.areas)) FL_USER.areas = [];
     if(out.length !== FL_USER[k].length){
       console.info('[FL] ' + (FL_USER[k].length - out.length) + ' yinelenen ' + k + ' kaydı temizlendi');
       FL_USER[k] = out;
-      try { localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){}
+      try { localStorage.setItem(FL_STORE, flUserJson()); } catch(e){}
     }
   });
 })();
@@ -23373,7 +23444,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const el = document.getElementById('ed-storage');
     if(!el) return;
     let bytes = 0;
-    try { bytes = new Blob([JSON.stringify(FL_USER)]).size; } catch(e){ bytes = JSON.stringify(FL_USER).length; }
+    try { bytes = new Blob([flUserJson()]).size; } catch(e){ bytes = flUserJson().length; }
     const mb = bytes/1048576;
     const cls = mb > 12 ? 'bad' : (mb > 5 ? 'warn' : '');
     el.className = 'ed-storage ' + cls;
@@ -23580,7 +23651,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     if(out.length !== FL_USER[k].length){
       console.info('[FL] ' + (FL_USER[k].length - out.length) + ' yinelenen ' + k + ' kaydı temizlendi');
       FL_USER[k] = out;
-      try { localStorage.setItem(FL_STORE, JSON.stringify(FL_USER)); } catch(e){}
+      try { localStorage.setItem(FL_STORE, flUserJson()); } catch(e){}
     }
   });
 })();
@@ -24757,6 +24828,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const old = live[edEditIndex];
       if(old && old._ts) rec._ts = old._ts;
       if(old && old._add) rec._add = old._add;
+      if(old && old._gx && s.store === 'events') rec._gx = old._gx;        /* GEOEV-v1: now this device's own event */
       if(s.store === 'events') rec._rev = Date.now();   /* EVSYNC-v1: this device's edit is newer than any older published version */
       /* AMBIMPORT-v1: the form has one unit and one source field — don't drop what it cannot show */
       if(old && s.store === 'ambargo'){
@@ -26834,6 +26906,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     let k = live.indexOf(rec);
     if(k < 0 && rec._tg) k = live.findIndex(e=> e && e._auto === rec._auto && e._tg === rec._tg);
     if(k < 0) return false;
+    try { if(live[k] && live[k]._gx) flGxForget(live[k]._gx); } catch(e){}   /* GEOEV-v1 */
     live.splice(k, 1);
     FL_USER.events = live.slice();
     flSaveUser();
@@ -27562,6 +27635,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       if(!confirm(s.en?'Delete this record?':'Bu kayıt silinsin mi?')) return;
       edTakeOver(s);
       const i = +b.dataset.dl;
+      try { const gr = s.target()[i]; if(s.store === 'events' && gr && gr._gx) flGxForget(gr._gx); } catch(e){}   /* GEOEV-v1 */
       s.target().splice(i,1);
       FL_USER[s.store] = s.target().slice();
       flSaveUser();
@@ -28676,7 +28750,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     let html = '<!DOCTYPE html>\n' + clone.outerHTML;
 
     /* içerik ve tasarım düzenlemelerini dosyanın içine göm */
-    const seedContent = JSON.stringify(FL_USER);
+    const seedContent = flUserJson();
     const seedDesign  = JSON.stringify(edits);
     html = html
       .replace(/const FL_SEED = \{[\s\S]*?\};\nconst FL_SEED_DESIGN = \{[\s\S]*?\};/,
@@ -29948,7 +30022,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261219-2215';
+  var BUILD = '20261220-1500';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
