@@ -5851,6 +5851,8 @@ const FRONTS = [
     outline:[[50.45,35.90],[50.45,37.10],[50.05,37.10],[50.05,35.90]] },
   { id:"zapad",   name:"Zapad Front",   color:"#a3182b",
     outline:[[49.90,37.40],[49.90,38.10],[48.75,38.10],[48.75,37.40]] },
+  { id:"yug",     name:"Yug Front",     color:"#d9822b",
+    outline:[[49.00,37.00],[49.00,39.90],[47.70,39.90],[47.70,37.00]] },
   { id:"tsentr",  name:"Tsentr Front",  color:"#7d5bb0",
     outline:[[48.70,37.00],[48.70,38.50],[47.95,38.50],[47.95,37.00]] },
   { id:"vostok",  name:"Vostok Front",  color:"#c9a227",
@@ -5870,6 +5872,65 @@ const FRONTS = [
        Ukrayna topraklarının üzerinden geçerdi. Bkz. fitFrontsToEvents(). */
     outline:[[52.40,38.00],[52.40,44.50],[50.00,44.50],[50.00,38.00]] },
 ];
+
+/* FRONTZONE-v1: fixed front boundaries. Drawn by the site owner on 2026-12-20 (Crimea with the Sea of Azov, Dnieper,
+   Vostok, Zapad, Sever, Yug); the gaps between the drawings are closed with the Russian groupings' areas of
+   responsibility: Lyman and the area north of it to Zapad, Stepnohirsk–Kamianske–Vasylivka and the Syvash shore to
+   Dnieper, and the rest of the front in Donetsk oblast (Pokrovsk, Dobropillia, Donetsk, Volnovakha, Mariupol) to
+   Tsentr. Zones do not overlap. An event's front follows its location: inside a zone → that front; otherwise
+   Ukraine or Russia by country (the "ukraine"/"russia" fronts); events without a location keep their front.
+   zones[id] = [[lat, lon], …]; ua / ru = simplified country outlines (Natural Earth 1:50m). */
+const FL_ZONES = {"zones":{"crimea":[[47.111,38.389],[47.044,38.334],[47.014,38.147],[46.774,37.686],[46.578,37.532],[46.328,37.477],[46.13,37.664],[45.978,37.664],[45.917,37.62],[45.718,37.323],[45.649,37.081],[45.433,36.653],[45.302,36.653],[45.217,36.554],[45.062,36.532],[44.774,36.29],[44.524,35.785],[44.446,35.17],[44.343,34.851],[44.336,34.752],[44.257,34.554],[44.186,34.192],[44.202,33.489],[44.288,33.236],[44.398,33.038],[44.953,32.489],[45.17,32.434],[45.402,32.247],[45.626,32.258],[45.679,32.357],[45.817,32.5],[45.97,32.917],[45.978,33.302],[46.016,33.401],[46.016,33.5],[46.252,33.621],[46.252,33.818],[46.168,33.972],[46.153,34.115],[46.085,34.225],[46.085,34.423],[46.039,34.566],[45.97,34.609],[45.97,34.796],[45.909,34.851],[46.153,34.829],[46.191,34.895],[46.191,34.95],[46.054,35.126],[46.062,35.269],[46.176,35.488],[46.252,35.719],[46.358,35.829],[46.411,35.84],[46.472,35.939],[46.48,36.345],[46.555,36.708],[46.638,36.928],[46.751,37.103],[46.939,37.532],[47.007,37.74],[47.044,38.059],[47.119,38.323]],"zapad":[[49.448,37.62],[49.544,37.708],[49.558,37.851],[49.597,37.922],[49.64,37.911],[49.679,37.977],[49.75,37.971],[49.8,38.037],[49.836,38.048],[50.016,38.037],[50.1,38.098],[50.139,38.153],[50.16,38.235],[50.167,38.526],[50.143,38.669],[50.118,38.735],[50.111,38.889],[50.093,38.944],[50.086,39.169],[50.065,39.235],[50.041,39.268],[50.016,39.372],[50.005,39.845],[49.949,39.993],[49.867,40.141],[49.608,40.273],[49.498,40.268],[49.466,40.251],[49.086,40.262],[49.046,40.246],[48.923,40.246],[48.844,40.174],[48.786,40.086],[48.768,40.031],[48.714,39.944],[48.688,39.768],[48.645,39.663],[48.63,39.685],[48.612,39.685],[48.63,39.515],[48.688,39.389],[48.739,39.356],[48.761,39.317],[48.754,39.251],[48.725,39.196],[48.703,39.196],[48.692,39.142],[48.663,39.108],[48.659,39.037],[48.714,38.977],[48.779,38.861],[48.775,38.746],[48.819,38.664],[48.837,38.559],[48.906,38.471],[48.927,38.394],[48.985,38.356],[49.028,38.285],[48.989,38.213],[48.96,38.125],[48.96,38.12],[48.94,38.12],[48.93,37.9],[48.9,37.7],[48.97,37.42],[49.42,37.42],[49.42,37.62]],"sever":[[52.231,31.519],[52.352,31.64],[52.379,31.716],[52.506,31.881],[52.659,32.354],[52.666,32.639],[52.633,33.156],[52.573,33.32],[52.559,33.936],[52.506,34.122],[52.452,34.221],[52.372,34.639],[52.372,34.87],[52.345,34.957],[52.352,35.144],[52.251,35.715],[52.184,35.935],[52.123,36.045],[52.002,36.177],[51.737,36.364],[50.962,37.506],[50.517,37.891],[50.307,37.979],[50.229,38.045],[50.086,38.087],[50.016,38.037],[49.836,38.048],[49.802,38.038],[49.794,38.029],[49.75,37.971],[49.679,37.977],[49.64,37.911],[49.597,37.922],[49.558,37.851],[49.544,37.708],[49.448,37.62],[49.42,37.62],[49.42,37.42],[49.396,37.42],[49.336,37.078],[49.336,36.814],[49.393,36.386],[49.393,36.21],[49.471,35.847],[49.593,35.617],[49.714,35.496],[50.011,34.87],[50.222,34.694],[50.335,34.507],[50.649,34.243],[51.038,33.76],[51.231,33.309],[51.361,32.705],[51.464,32.409],[51.478,32.299],[51.553,32.101],[51.594,31.914],[51.648,31.815],[51.893,31.53],[51.974,31.508],[52.042,31.442],[52.211,31.453]],"yug":[[49.112,37.093],[49.123,37.241],[49.123,37.42],[48.97,37.42],[48.9,37.7],[48.93,37.9],[48.94,38.12],[48.96,38.12],[48.96,38.125],[48.986,38.204],[48.979,38.219],[48.965,38.323],[48.878,38.477],[48.874,38.512],[48.837,38.559],[48.819,38.664],[48.775,38.746],[48.779,38.861],[48.714,38.977],[48.659,39.037],[48.663,39.108],[48.692,39.142],[48.703,39.196],[48.725,39.196],[48.754,39.251],[48.761,39.317],[48.739,39.356],[48.739,39.356],[48.693,39.351],[48.653,39.406],[48.654,39.464],[48.63,39.515],[48.612,39.685],[48.63,39.685],[48.645,39.663],[48.656,39.691],[48.657,39.768],[48.588,39.966],[48.504,40.032],[48.472,40.032],[48.34,40.098],[48.227,40.098],[48.092,40.142],[48.007,40.142],[47.886,40.087],[47.782,40.081],[47.69,40.043],[47.664,40.01],[47.631,39.999],[47.586,39.812],[47.586,39.625],[47.605,39.554],[47.623,39.373],[47.664,39.219],[47.731,39.081],[47.908,38.873],[48.154,38.318],[48.267,37.999],[48.413,37.692],[48.504,37.56],[48.566,37.434],[48.595,37.34],[48.701,37.131],[48.737,37.027],[48.755,37.022],[48.762,37.038],[48.784,37.005],[48.834,36.977],[48.932,36.977],[48.997,36.994]],"vostok":[[48.114,36.952],[48.059,36.974],[47.875,36.985],[47.779,37.024],[47.598,37.007],[47.461,37.09],[47.383,37.09],[47.323,37.024],[47.286,37.029],[47.2,37.073],[46.957,37.342],[46.878,37.348],[46.871,37.331],[46.851,37.331],[46.751,37.103],[46.638,36.928],[46.555,36.708],[46.506,36.471],[46.498,36.343],[46.477,36.219],[46.472,35.939],[46.426,35.864],[46.429,35.469],[46.441,35.431],[46.486,35.387],[46.615,35.343],[46.671,35.304],[46.747,35.304],[46.807,35.271],[46.961,35.271],[47.103,35.304],[47.204,35.392],[47.331,35.447],[47.461,35.568],[47.583,35.617],[47.809,35.678],[47.956,35.656],[47.963,35.617],[47.986,35.617],[48.07,35.799],[48.099,36.002],[48.217,36.337],[48.235,36.43],[48.239,36.688],[48.213,36.826]],"dnieper":[[47.687,35.645],[47.583,35.617],[47.461,35.568],[47.331,35.447],[47.204,35.392],[47.103,35.304],[46.961,35.271],[46.807,35.271],[46.747,35.304],[46.671,35.304],[46.615,35.343],[46.486,35.387],[46.441,35.431],[46.429,35.469],[46.427,35.75],[46.282,35.75],[46.252,35.719],[46.176,35.488],[46.062,35.269],[46.054,35.126],[46.191,34.95],[46.191,34.895],[46.153,34.829],[46.0,34.843],[46.0,34.59],[46.039,34.566],[46.085,34.423],[46.085,34.225],[46.153,34.115],[46.168,33.972],[46.252,33.818],[46.252,33.621],[46.016,33.5],[46.016,33.401],[45.978,33.302],[45.976,33.21],[46.011,33.101],[45.988,32.848],[45.934,32.782],[45.85,32.255],[45.85,31.771],[45.896,31.585],[46.003,31.398],[46.133,31.288],[46.459,31.299],[46.648,31.387],[46.791,31.684],[46.829,31.925],[46.971,32.079],[47.143,32.475],[47.36,32.727],[47.427,32.98],[47.486,33.09],[47.642,33.562],[47.679,33.76],[47.679,33.903],[47.826,34.21],[47.878,34.518],[48.003,34.804],[48.011,35.221],[47.959,35.386],[47.78,35.397],[47.78,35.5]],"tsentr":[[48.62,36.85],[48.67,37.192],[48.595,37.34],[48.566,37.434],[48.504,37.56],[48.413,37.692],[48.267,37.999],[48.154,38.318],[47.908,38.873],[47.769,39.036],[47.775,38.908],[47.765,38.866],[47.663,38.78],[47.656,38.774],[47.651,38.768],[47.646,38.761],[47.598,38.683],[47.593,38.675],[47.59,38.666],[47.547,38.536],[47.544,38.527],[47.543,38.518],[47.532,38.395],[47.506,38.353],[47.464,38.338],[47.406,38.337],[47.398,38.336],[47.389,38.334],[47.381,38.331],[47.347,38.319],[47.344,38.324],[47.339,38.33],[47.334,38.336],[47.328,38.342],[47.322,38.347],[47.315,38.351],[47.308,38.354],[47.3,38.357],[47.293,38.359],[47.285,38.36],[47.277,38.361],[47.259,38.361],[47.251,38.36],[47.243,38.359],[47.235,38.357],[47.227,38.354],[47.22,38.351],[47.213,38.346],[47.191,38.331],[47.185,38.326],[47.18,38.321],[47.175,38.316],[47.171,38.31],[47.167,38.304],[47.156,38.284],[47.148,38.285],[47.11,38.292],[47.044,38.059],[47.013,37.8],[47.011,37.767],[46.997,37.573],[46.906,37.456],[46.9,37.443],[46.9,37.346],[46.957,37.342],[47.2,37.073],[47.286,37.029],[47.323,37.024],[47.383,37.09],[47.461,37.09],[47.598,37.007],[47.779,37.024],[47.875,36.985],[48.059,36.974],[48.114,36.952],[48.213,36.826],[48.239,36.688],[48.237,36.55],[48.45,36.55]]},"ua":[[[47.091,38.214],[47.075,37.543],[46.917,37.34],[46.876,37.048],[46.714,36.795],[46.763,36.559],[46.659,36.279],[46.624,35.827],[46.381,35.4],[46.169,35.204],[46.106,35.015],[46.279,35.28],[46.371,35.292],[46.441,35.23],[46.267,35.064],[46.19,34.85],[45.987,34.857],[45.733,35.002],[45.729,34.946],[45.791,34.8],[45.892,34.794],[45.977,34.687],[45.966,34.45],[46.062,34.354],[46.107,34.027],[46.208,33.807],[46.22,33.66],[46.096,33.594],[46.058,33.43],[46.176,33.202],[46.084,32.477],[46.261,32.036],[46.282,31.831],[46.325,31.78],[46.364,31.992],[46.43,32.008],[46.472,31.714],[46.554,31.555],[46.475,32.361],[46.616,32.578],[46.565,32.354],[46.642,32.044],[46.784,31.945],[46.982,31.94],[47.213,31.759],[46.926,31.913],[46.65,31.873],[46.665,31.532],[46.777,31.563],[46.629,31.403],[46.552,30.796],[46.267,30.657],[45.867,30.219],[45.732,29.821],[45.722,29.628],[45.6,29.601],[45.541,29.67],[45.343,29.727],[45.26,29.706],[45.371,29.568],[45.42,29.404],[45.29,28.894],[45.31,28.782],[45.234,28.761],[45.292,28.451],[45.45,28.212],[45.518,28.499],[45.666,28.492],[45.852,28.729],[45.937,28.739],[46.05,28.948],[46.176,29.006],[46.362,28.931],[46.458,28.958],[46.524,29.186],[46.379,29.205],[46.467,29.305],[46.399,29.615],[46.449,29.707],[46.351,29.838],[46.378,30.076],[46.423,30.131],[46.539,29.924],[46.724,29.942],[46.829,29.878],[46.964,29.572],[47.128,29.511],[47.271,29.539],[47.49,29.135],[47.775,29.211],[47.965,29.125],[47.951,28.923],[48.12,28.774],[48.15,28.53],[48.091,28.463],[48.147,28.423],[48.144,28.341],[48.213,28.347],[48.239,28.291],[48.257,28.088],[48.416,27.82],[48.478,27.549],[48.371,27.229],[48.387,26.847],[48.26,26.619],[48.204,26.306],[47.993,26.163],[47.911,25.464],[47.823,25.17],[47.746,25.074],[47.718,24.893],[47.931,24.579],[47.947,24.484],[47.906,24.178],[47.992,23.669],[47.99,23.408],[48.087,23.139],[48.007,23.055],[47.947,22.877],[48.11,22.769],[48.134,22.582],[48.205,22.52],[48.256,22.35],[48.407,22.254],[48.405,22.132],[48.569,22.143],[48.686,22.295],[49.073,22.539],[49.039,22.84],[49.081,22.847],[49.171,22.706],[49.295,22.732],[49.539,22.649],[49.606,22.706],[49.899,23.036],[50.377,23.712],[50.41,23.973],[50.53,24.09],[50.617,24.095],[50.786,23.978],[50.873,24.096],[50.94,23.986],[51.31,23.664],[51.395,23.68],[51.518,23.605],[51.61,23.609],[51.637,23.792],[51.591,23.978],[51.868,24.362],[51.938,25.267],[51.914,25.925],[51.752,27.142],[51.597,27.296],[51.572,27.69],[51.478,27.7],[51.592,27.859],[51.56,28.011],[51.608,28.184],[51.543,28.599],[51.457,28.648],[51.433,28.731],[51.54,28.85],[51.628,29.102],[51.383,29.346],[51.478,30.161],[51.4,30.309],[51.326,30.333],[51.265,30.545],[51.355,30.633],[51.596,30.533],[51.689,30.584],[51.895,30.755],[52.046,30.981],[52.108,31.574],[52.051,32.122],[52.114,32.283],[52.272,32.363],[52.307,32.435],[52.253,32.806],[52.34,33.148],[52.345,33.735],[52.251,33.922],[51.98,34.113],[51.78,34.398],[51.717,34.379],[51.679,34.121],[51.554,34.201],[51.363,34.23],[51.34,34.275],[51.255,34.214],[51.172,34.712],[51.203,35.064],[51.061,35.158],[51.044,35.312],[50.95,35.315],[50.728,35.44],[50.611,35.392],[50.54,35.412],[50.369,35.591],[50.346,35.674],[50.437,35.89],[50.409,36.116],[50.28,36.306],[50.28,36.5],[50.209,36.619],[50.292,36.759],[50.411,37.423],[50.292,37.582],[50.109,37.704],[49.92,38.047],[49.939,38.147],[50.025,38.178],[50.052,38.259],[49.964,38.451],[49.953,38.648],[49.825,38.918],[49.856,39.175],[49.742,39.303],[49.728,39.463],[49.572,39.781],[49.577,40.081],[49.432,40.058],[49.369,40.126],[49.252,40.109],[49.064,39.89],[49.008,39.687],[48.914,39.753],[48.822,40.004],[48.808,39.793],[48.739,39.705],[48.591,39.645],[48.543,39.836],[48.36,39.89],[48.303,39.847],[48.269,39.958],[47.964,39.776],[47.888,39.779],[47.841,39.658],[47.855,38.9],[47.837,38.822],[47.666,38.641],[47.61,38.369],[47.559,38.287],[47.321,38.201],[47.277,38.281],[47.175,38.201]],[[46.273,31.638],[46.155,32.15],[46.258,31.564],[46.373,31.509]]],"ru":[[[51.22,50.0],[51.084,49.498],[50.852,49.323],[50.645,48.914],[50.613,48.625],[50.013,48.843],[49.928,48.759],[49.858,48.335],[50.378,47.706],[50.403,47.504],[50.274,47.326],[50.001,47.248],[49.853,46.992],[49.502,46.823],[49.367,46.802],[49.15,47.031],[48.806,46.703],[48.574,46.609],[48.412,46.661],[48.232,47.065],[47.948,47.093],[47.741,47.292],[47.804,47.482],[47.709,48.167],[46.775,48.959],[46.705,48.884],[46.757,48.558],[46.606,48.541],[46.292,49.246],[46.086,48.684],[45.897,48.73],[45.935,48.487],[45.737,48.159],[45.686,47.701],[45.584,47.633],[45.68,47.463],[45.491,47.515],[44.817,47.084],[44.876,47.003],[44.561,46.716],[44.421,46.753],[44.343,47.024],[44.103,47.307],[43.555,47.463],[43.885,47.646],[43.51,47.509],[43.035,47.463],[41.953,48.384],[41.844,48.573],[41.602,48.391],[41.459,48.056],[41.213,47.861],[41.229,47.521],[41.315,47.261],[41.456,47.205],[41.813,46.749],[41.8,46.571],[41.87,46.538],[42.205,45.639],[42.475,45.728],[42.518,45.656],[42.53,45.344],[42.675,45.16],[42.756,44.871],[42.617,44.771],[42.749,44.506],[42.572,43.826],[42.617,43.738],[42.747,43.783],[43.17,42.761],[43.219,41.581],[43.534,40.648],[43.57,40.15],[43.42,39.978],[44.288,38.717],[44.42,38.181],[44.699,37.851],[44.695,37.495],[44.972,37.205],[45.126,36.651],[45.185,36.619],[45.29,36.941],[45.372,36.72],[45.41,36.794],[45.272,37.214],[45.377,37.647],[45.565,37.612],[46.002,37.933],[46.048,38.014],[45.935,38.08],[46.095,38.184],[46.091,38.492],[46.394,38.078],[46.406,37.914],[46.636,37.767],[46.664,38.501],[46.813,38.439],[47.044,39.271],[47.269,39.196],[47.144,38.668],[47.15,38.552],[47.262,38.762],[47.239,38.577],[47.091,38.214],[47.277,38.281],[47.321,38.201],[47.559,38.287],[47.666,38.641],[47.837,38.822],[47.888,39.779],[48.269,39.958],[48.303,39.847],[48.543,39.836],[48.591,39.645],[48.808,39.793],[48.822,40.004],[49.008,39.687],[49.064,39.89],[49.252,40.109],[49.577,40.081],[49.572,39.781],[49.856,39.175],[49.825,38.918],[50.052,38.259],[49.92,38.047],[50.109,37.704],[50.411,37.423],[50.209,36.619],[50.409,36.116],[50.369,35.591],[50.54,35.412],[50.728,35.44],[51.044,35.312],[51.061,35.158],[51.203,35.064],[51.172,34.712],[51.255,34.214],[51.34,34.275],[51.679,34.121],[51.717,34.379],[51.78,34.398],[51.98,34.113],[52.251,33.922],[52.345,33.735],[52.34,33.148],[52.253,32.806],[52.307,32.435],[52.114,32.283],[52.051,32.122],[52.101,31.763],[52.312,31.577],[52.759,31.565],[53.017,31.259],[53.196,31.418],[53.091,32.142],[53.336,32.704],[53.448,32.686],[53.547,32.47],[53.693,32.45],[53.81,31.754],[54.031,31.826],[54.196,31.404],[54.492,31.075],[54.625,31.152],[54.783,30.799],[55.05,30.978],[55.279,30.814],[55.397,30.901],[55.596,30.882],[55.845,30.234],[55.845,29.937],[55.685,29.482],[55.784,29.353],[55.939,29.375],[56.022,29.032],[55.943,28.795],[56.092,28.564],[56.056,28.284],[56.143,28.148],[56.26,28.202],[56.546,28.103],[56.853,27.849],[56.846,27.639],[57.293,27.829],[57.508,27.511],[57.528,27.352],[57.613,27.372],[57.799,27.542],[57.857,27.777],[58.0,27.649],[58.0,50.0]],[[45.47,47.968],[45.562,47.92],[45.647,47.947],[45.554,47.987]],[[46.096,33.594],[46.22,33.66],[46.208,33.807],[46.062,34.354],[45.966,34.45],[45.977,34.687],[45.791,34.8],[45.733,35.002],[45.316,35.458],[45.372,36.013],[45.453,36.171],[45.394,36.575],[45.065,36.393],[45.005,35.87],[45.102,35.678],[45.098,35.473],[44.803,35.088],[44.807,34.717],[44.722,34.47],[44.424,34.074],[44.399,33.756],[44.554,33.451],[44.908,33.612],[45.098,33.555],[45.348,32.919],[45.328,32.611],[45.404,32.508],[45.947,33.665]]]};
+const FL_ZONE_ORDER = ['crimea','zapad','sever','yug','vostok','dnieper','tsentr'];
+function flInRing(la, lo, r){
+  let c = false;
+  for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+    const yi = r[i][0], xi = r[i][1], yj = r[j][0], xj = r[j][1];
+    if((yi > la) !== (yj > la) && lo < (xj - xi) * (la - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function flRingKm(la, lo, r){             /* distance (km) from a point to a ring's edge, flat-earth approximation */
+  const kx = 111.32 * Math.cos(la * Math.PI / 180), ky = 110.57;
+  let best = Infinity;
+  for(let i = 0, j = r.length - 1; i < r.length; j = i++){
+    const ax = (r[j][1] - lo) * kx, ay = (r[j][0] - la) * ky, bx = (r[i][1] - lo) * kx, by = (r[i][0] - la) * ky;
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    const px = ax + t * dx, py = ay + t * dy;
+    best = Math.min(best, Math.sqrt(px * px + py * py));
+  }
+  return best;
+}
+const FL_ZONE_CACHE = new Map();
+function flZoneAt(la, lo){
+  la = +la; lo = +lo;
+  if(!isFinite(la) || !isFinite(lo)) return null;
+  const key = la.toFixed(4) + ',' + lo.toFixed(4);
+  if(FL_ZONE_CACHE.has(key)) return FL_ZONE_CACHE.get(key);
+  let z = null;
+  for(const id of FL_ZONE_ORDER){ if(flInRing(la, lo, FL_ZONES.zones[id])){ z = id; break; } }
+  if(!z){                                  /* a point on a shared edge (rounding): the nearest zone within 2 km */
+    let bd = 2;
+    FL_ZONE_ORDER.forEach(id=>{ const d = flRingKm(la, lo, FL_ZONES.zones[id]); if(d < bd){ bd = d; z = id; } });
+  }
+  if(!z && FL_ZONES.ua.some(r=> flInRing(la, lo, r))) z = 'ukraine';
+  if(!z && FL_ZONES.ru.some(r=> flInRing(la, lo, r))) z = 'russia';
+  FL_ZONE_CACHE.set(key, z);
+  return z;
+}
+/* every event with a location gets the front of its zone; returns how many changed */
+function flZoneFix(list){
+  let n = 0;
+  (Array.isArray(list) ? list : []).forEach(e=>{
+    const g = e && e.geo;
+    if(!Array.isArray(g) || g.length < 2) return;
+    const z = flZoneAt(g[0], g[1]);
+    if(z && e.front !== z){ e.front = z; n++; }
+  });
+  return n;
+}
+FRONTS.forEach(f=>{ const z = FL_ZONES.zones[f.id]; if(z){ f.zone = true; f.outline = z.map(p=> p.slice()); } });
 
 /* Stylized approximate frontline trace, south (Kherson) -> north (Kharkiv border).
    Replace with your own GeoJSON linestring when available. */
@@ -6480,49 +6541,48 @@ const AMB_OPERATIONS = [
    Editörde aranabilir liste; listede olmayan sektör elle yazılabilir.
    ===================================================================== */
 const UA_SECTORS = {
-  "Sever (Kuzey)":[
+  /* FRONTZONE-v1: grouped by the fixed front zones (names match the editor's front → group map) */
+  "Sever (North)":[
     "Kharkiv sector","Vovchansk sector","Lyptsi sector","Velykyi Burluk sector",
     "Kupiansk sector","Kupiansk-Vuzlovyi sector","Dvorichna sector","Synkivka sector",
     "Sumy sector","Yunakivka sector","Khotin sector","Novenke sector",
     "Chernihiv border sector","Sudzha sector (Kursk)","Korenevo sector (Kursk)",
     "Hlushkovo sector (Kursk)","Belgorod border sector","Bryansk border sector",
   ],
-  "Zapad (Bati)":[
-    "Lyman sector","Terny sector","Yampil sector","Zarichne sector",
-    "Siversk sector","Bilohorivka sector","Verkhnokamianske sector",
-    "Svatove sector","Kreminna sector","Torske sector","Nevske sector",
-    "Makiivka sector","Serebrianka forest sector","Spirne sector",
+  "Zapad (West)":[
+    "Lyman sector","Terny sector","Yampil sector","Zarichne sector","Torske sector","Borova sector",
+    "Bilohorivka sector","Svatove sector","Kreminna sector","Nevske sector",
+    "Makiivka sector","Serebrianka forest sector",
   ],
-  "Tsentr (Merkez)":[
-    "Pokrovsk sector","Myrnohrad sector","Rodynske sector","Hrodivka sector",
-    "Selydove sector","Novohrodivka sector","Ukrainsk sector",
+  "Yug (South)":[
+    "Siversk sector","Verkhnokamianske sector","Spirne sector",
     "Kostiantynivka sector","Chasiv Yar sector","Toretsk sector","New York sector",
     "Bakhmut sector","Klishchiivka sector","Andriivka sector","Kurdiumivka sector",
-    "Dobropillia sector","Shakhove sector","Sofiivka sector",
     "Horlivka sector","Dzerzhynsk sector","Druzhkivka sector","Kramatorsk sector",
     "Sloviansk sector","Illinivka sector",
   ],
-  "Vostok (Doghu)":[
-    "Kurakhove sector","Vuhledar sector","Velyka Novosilka sector",
-    "Bohatyr sector","Komar sector","Rozlyv sector",
+  "Tsentr (Central)":[
+    "Pokrovsk sector","Myrnohrad sector","Rodynske sector","Hrodivka sector",
+    "Selydove sector","Novohrodivka sector","Ukrainsk sector",
+    "Dobropillia sector","Shakhove sector","Sofiivka sector",
+    "Kurakhove sector","Vuhledar sector","Marinka sector","Krasnohorivka sector","Kurakhivka sector",
+  ],
+  "Vostok (East)":[
+    "Velyka Novosilka sector","Bohatyr sector","Komar sector","Rozlyv sector",
     "Novopavlivka sector","Dachne sector","Uspenivka sector",
     "Hulyaipole sector","Lyubytske sector","Zelene Pole sector",
-    "Marinka sector","Krasnohorivka sector","Kurakhivka sector",
     "Velykomykhailivka sector","Pokrovske sector",
-  ],
-  "Zaporizhzhia":[
     "Orikhiv sector","Robotyne sector","Verbove sector","Mala Tokmachka sector",
-    "Stepnohirsk sector","Kamianske sector","Prymorske sector",
     "Polohy sector","Tokmak sector","Molocharka sector",
-    "Vasylivka sector","Stepove sector",
   ],
-  "Dnieper (Guney)":[
+  "Dnieper":[
+    "Stepnohirsk sector","Kamianske sector","Prymorske sector","Vasylivka sector","Stepove sector",
     "Kherson sector","Kherson city sector","Antonivka sector",
     "Krynky sector","Kozachi Laheri sector","Oleshky sector",
     "Nova Kakhovka sector","Hola Prystan sector",
     "Dnieper delta sector","Kinburn Spit sector","Ochakiv sector",
   ],
-  "Crimea / Karadeniz":[
+  "Crimea / Black Sea":[
     "Crimea — Sevastopol","Crimea — Simferopol","Crimea — Dzhankoi",
     "Crimea — Kerch","Crimea — Yevpatoriia","Crimea — Saky",
     "Crimea — Feodosiia","Crimea — Chornomorske",
@@ -8161,7 +8221,8 @@ const FUnit = (function(){
   const K_LOC = 'flUnitLoc';
   const MAX_AGE_DAYS = 45;
   const D_SECTOR = 30, D_FRONT = 60, D_ALT = 6;
-  const FRONT_IDS = ['sever','zapad','tsentr','vostok','dnieper','crimea'];
+  const FRONT_IDS = ['sever','zapad','yug','tsentr','vostok','dnieper','crimea'];
+  function zoneOf(la, lo){ const z = (typeof flZoneAt === 'function') ? flZoneAt(la, lo) : null; return FRONT_IDS.indexOf(z) >= 0 ? z : null; }
 
   /* ---------------- konum verisi (gömülü + tarayıcıda güncellenen) ---------------- */
   function loadStored(){
@@ -8197,7 +8258,7 @@ const FUnit = (function(){
 
   /* sektör merkezleri: statik + EVENTS'ten öğrenilen */
   function anchors(){
-    const out = UA_SECTOR_ANCHORS.map(a=> ({ n:a[0], f:a[1], la:a[2], lo:a[3], own:0 }));
+    const out = UA_SECTOR_ANCHORS.map(a=> ({ n:a[0], f:zoneOf(a[2], a[3]) || a[1], la:a[2], lo:a[3], own:0 }));
     if(typeof EVENTS === 'undefined' || !Array.isArray(EVENTS)) return out;
     const by = {};
     EVENTS.forEach(e=>{
@@ -8239,6 +8300,8 @@ const FUnit = (function(){
      kaba enlem/boylam kuralı. Sektör merkezi yakınlığına değil bölgeye bakar; çünkü cepheler
      birbirine yakın sektör adlarıyla iç içe geçiyor (ör. Volnovakha → tsentr, Pokrovske → vostok). */
   function frontAt(la, lo){
+    const z = zoneOf(la, lo);                                   /* FRONTZONE-v1 */
+    if(z) return z;
     if(la < 47.3 && lo < 33.9) return 'dnieper';               /* Kherson / Dnipro deltası */
     if(la < 46.4 && lo >= 32.5) return 'crimea';
     if(la < 47.95) return 'vostok';                            /* Zaporizhzhia, Huliaipole, Dnipropetrovsk sınırı */
@@ -9670,6 +9733,14 @@ function flApplyRemote(data){
     if(frame){
       v.style.display = 'none';
       const box = document.createElement('div'); box.className = 'fl-vfail';
+      /* GXSHARD-v1: a release copy that is not there yet — the video is still being copied from its post */
+      const rel = src.match(/\/releases\/download\/tgv-\d{4}-\d{2}\/(?:link-([a-z0-9_]+)-(\d+)-\d+|x-(\d+)-\d+)\.mp4/);
+      if(rel){
+        const post = rel[3] ? 'https://x.com/i/status/' + rel[3] : 'https://t.me/' + rel[1] + '/' + rel[2];
+        box.innerHTML = '<b>This video is still being copied to Frontlines</b>'
+          + '<span>It is usually ready within a few hours. Until then it plays on its source post.</span>'
+          + '<a href="' + esc(post) + '" target="_blank" rel="noopener noreferrer">OPEN SOURCE POST ↗</a>';
+      } else
       box.innerHTML = '<b>This video can’t be played inside the app</b>'
         + '<span>The host (for example X) does not allow other sites to embed its videos. It plays when opened on its own.</span>'
         + '<a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">OPEN VIDEO ↗</a>';
@@ -12537,9 +12608,10 @@ document.querySelectorAll('#zone-src-pills .ts-pill').forEach(p=> p.addEventList
 /* olayları kapsayacak biçimde kutuları ayarla */
 FRONTS.forEach(f=>{ if(!f._baseOutline) f._baseOutline = f.outline.map(p=> p.slice()); });
 (function initialFit(){
+  flZoneFix(EVENTS);                       /* FRONTZONE-v1 */
   FRONTS.forEach(f=>{
     /* "russia" kutusu sabit kalır — bkz. fitFrontsToEvents() yorumu */
-    if(f.id === 'russia') return;
+    if(f.id === 'russia' || f.zone) return;
     const pts = EVENTS.filter(e=> e.front === f.id && e.geo).flatMap(evPoints);
     if(!pts.length) return;
     const lats = f._baseOutline.map(p=>p[0]).concat(pts.map(p=>p[0]));
@@ -12701,7 +12773,9 @@ EVENTS.forEach((ev,i)=>{ const m = buildEventMarker(ev, i); if(m){ markerRefs[i]
 const FRONT_PAD = 0.12;   /* derece cinsinden pay */
 
 function fitFrontsToEvents(){
+  flZoneFix(EVENTS);                       /* FRONTZONE-v1: a new or edited event takes its zone's front */
   FRONTS.forEach(f=>{
+    if(f.zone) return;                     /* FRONTZONE-v1: fixed zone, never stretched */
     if(!f._baseOutline) f._baseOutline = f.outline.map(p=> p.slice());
 
     /* "russia" kutusu olaylara göre asla büyütülmez — Rusya'nın çok
@@ -24482,8 +24556,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           const fEl = document.querySelector('#ed-form [data-k="front"]');
           /* only narrow once the user deliberately picked a front */
           const fid = (fEl && fEl.dataset.touched) ? fEl.value : '';
-          const map = { sever:'Sever (North)', zapad:'Zapad (West)', tsentr:'Tsentr (Central)',
-                        vostok:'Vostok (East)', dnieper:'Dnieper (South)', crimea:'Crimea / Black Sea' };
+          const map = { sever:'Sever (North)', zapad:'Zapad (West)', yug:'Yug (South)', tsentr:'Tsentr (Central)',
+                        vostok:'Vostok (East)', dnieper:'Dnieper', crimea:'Crimea / Black Sea' };
           const grp = map[fid];
           if(grp && UA_SECTORS[grp]) return UA_SECTORS[grp].map(s=>[grp, s]);
           const all = [];
@@ -25738,7 +25812,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
      Yalnız boş alanlara yazar. Cephe seçimi varsayılan olarak ilk seçenekte (sever) durduğu için
      "boş" sayılması şartı: yeni kayıt + cepheye kullanıcı henüz dokunmamış. Kaynak önceliği:
      (1) formdaki koordinat, (2) tanınan birliğin konumu (45 günden eskiyse kullanılmaz). */
-  const ED_FRONT_NAME = { sever:'Sever', zapad:'Zapad', tsentr:'Tsentr', vostok:'Vostok', dnieper:'Dnieper', crimea:'Crimea' };
+  const ED_FRONT_NAME = { sever:'Sever', zapad:'Zapad', yug:'Yug', tsentr:'Tsentr', vostok:'Vostok', dnieper:'Dnieper', crimea:'Crimea' };
 
   function edPutFront(id){
     const el = document.querySelector('#ed-form [data-k="front"]');
@@ -30022,7 +30096,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261220-1500';
+  var BUILD = '20261220-1900';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
