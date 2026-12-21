@@ -1,5 +1,5 @@
 /* FRONTLINES — service worker (çevrimdışı açılış + sağlam otomatik güncelleme)
-   Sürüm: 20261220-1900
+   Sürüm: 20261221-1905
    • Kurulum hafif: hiçbir büyük dosya indirmez, anında biter (eskiden 36 MB'lık sayfa kurulumda iniyordu;
      telefonda yarım kalınca yeni sürüm hiç devreye giremiyordu).
    • index.html → önce önbellek (anında açılır). Arkada önce küçük bir HEAD isteğiyle "değişti mi?" bakılır;
@@ -13,7 +13,7 @@
      (asıl güncel veri GitHub veri deposundan sayfa tarafından okunur — bkz. FL_DATA_BASE)
    • Leaflet / yazı tipleri → önbellekte kalır. Harita karoları, Telegram, Catbox vb. dış istekler → karışılmaz
    • CDNROUTE-v1: veri deposu dosyaları ve release videoları Cloudflare'dan okunur, yoksa GitHub'dan */
-const VER = '20261220-1900';
+const VER = '20261221-1905';
 const APP = 'fl-app';
 const DATA = 'fl-data';
 const LIBS = 'fl-libs-1';
@@ -25,7 +25,7 @@ const SIGKEY = './__index-sig';
    read from Cloudflare (R2 bucket behind the frontlines-media Worker) instead of GitHub. Anything Cloudflare does
    not have yet — or any error there — falls back to the GitHub address, so nothing breaks while copies catch up.
    Byte ranges are passed on (video seeking). CDN = '' → off. */
-const CDN = '';
+const CDN = 'https://frontlines-media.hayuriag.workers.dev/';
 const RAW_PREFIX = 'https://raw.githubusercontent.com/holamaamor/frontlineq-data/main/';
 const REL_RE = /^https:\/\/github\.com\/holamaamor\/frontlineq-data\/releases\/download\/(tgv-\d{4}-\d{2})\/([^?#]+)$/;
 function cdnUrl(url) {
