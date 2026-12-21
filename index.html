@@ -6625,6 +6625,16 @@ const FL_OPERATIONS = [
   "MoLoCHKa",
   "PPOpad",
   "Vivaldi",
+  /* GXFIX-v1: named 2026 operations found in the sources (3rd Corps, Khartiia, Air Assault Forces, Azov, SBS/USF) */
+  "Veles",
+  "Whale",
+  "Inferno",
+  "Inferno-2",
+  "Inferno-3",
+  "Crimean Switch Off",
+  "Abetka",
+  "Zastava",
+  "Akhmat Snow",
   "Unnamed",
 ];
 
@@ -12737,12 +12747,18 @@ function buildEventMarker(ev, i, k){
 const markerExtra = {};   // event index -> [extra markers]
 function buildEventExtras(ev, i){
   const out = [];
-  for(let k = 1; k < evPoints(ev).length; k++){ const m = buildEventMarker(ev, i, k); if(m) out.push(m); }
+  for(let k = 1; k < evPoints(ev).length; k++){ const m = buildEventMarker(ev, i, k); if(m){ m._flk = k; out.push(m); } }
   return out;
 }
 function evMarkersAdd(i){
   if(markerRefs[i]) markerRefs[i].addTo(map);
-  (markerExtra[i] || []).forEach(m=> m.addTo(map));
+  /* GXFIX-v1: with one front selected, an imported GeoConfirmed record shows only its geolocations inside that front */
+  const ev = EVENTS[i], pts = (ev && ev._gxf && activeFront !== 'all') ? evPoints(ev) : null;
+  (markerExtra[i] || []).forEach(m=>{
+    const p = pts && pts[m._flk];
+    if(p && flZoneAt(p[0], p[1]) !== activeFront) return;
+    m.addTo(map);
+  });
 }
 function evMarkersRemove(i){
   if(markerRefs[i] && map.hasLayer(markerRefs[i])) map.removeLayer(markerRefs[i]);
@@ -12880,7 +12896,8 @@ function setActiveFront(id){
   /* Kutuların yanı sıra gerçek olay koordinatlarını da kapsama al —
      "russia" seçiliyken kutu sabit/küçük olduğundan, harita yalnızca
      kutuya değil asıl işaretlerin bulunduğu noktalara da odaklanır. */
-  const eventPts = EVENTS.filter(e=> fronts.some(f=>f.id===e.front) && e.geo).flatMap(evPoints);
+  const eventPts = EVENTS.filter(e=> fronts.some(f=>f.id===e.front) && e.geo)
+    .flatMap(e=> (e._gxf && activeFront !== 'all') ? evPoints(e).filter((p, k)=> !k || flZoneAt(p[0], p[1]) === activeFront) : evPoints(e));   /* GXFIX-v1 */
   const boxPts = fronts.filter(f=>f.id !== 'russia').flatMap(f=>f.outline);
   const allPoints = boxPts.concat(eventPts).length ? boxPts.concat(eventPts) : fronts.flatMap(f=>f.outline);
   map.fitBounds(L.latLngBounds(allPoints), { padding:[40,40] });
@@ -30101,7 +30118,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261221-2045';
+  var BUILD = '20261221-2215';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
