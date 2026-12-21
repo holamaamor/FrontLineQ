@@ -6810,9 +6810,14 @@ const FLink = (function(){
     check(out, as, o);
     return out;
   }
+  /* TGPROXY-v1: Telegram posts and Telegram's CDN files go first through Frontlines' own Cloudflare Worker (the public
+     proxies below often fail — the post then came in as a Telegram card instead of a video) */
+  const OWN_PROXY = 'https://frontlines-media.hayuriag.workers.dev/p?u={u}';
+  const OWN_HOSTS = /^(?:t\.me|telegram\.me|[a-z0-9-]+\.telesco\.pe|[a-z0-9-]+\.cdn-telegram\.org|[a-z0-9-]+\.telegram-cdn\.org)$/i;
+  function ownFor(url){ try { return OWN_HOSTS.test(new URL(url).hostname) ? [OWN_PROXY] : []; } catch(e){ return []; } }
   async function proxied(url, as, o){
     const errs = [];
-    for(const tpl of getProxies()){
+    for(const tpl of ownFor(url).concat(getProxies())){
       let ms;
       try { ms = budget(o, (o && o.proxyMs) || 9000); } catch(e){ errs.push('out of time'); break; }
       const pu = tpl.includes('{u}') ? tpl.replace('{u}', encodeURIComponent(url)) : tpl + encodeURIComponent(url);
@@ -6821,7 +6826,7 @@ const FLink = (function(){
         if(!r.ok) throw new Error('HTTP ' + r.status);
         const out = as === 'blob' ? await r.blob() : await r.text();
         check(out, as, o);
-        flkSet(K_PROXY_OK, tpl);
+        if(tpl !== OWN_PROXY) flkSet(K_PROXY_OK, tpl);
         return out;
       } catch(e){
         errs.push(hostOf(tpl) + ': ' + (e && e.name === 'AbortError' ? 'timeout' : ((e && e.message) || 'failed')));
@@ -30096,7 +30101,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261221-1925';
+  var BUILD = '20261221-2045';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
