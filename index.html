@@ -22960,7 +22960,25 @@ function renderAmbUnits(){
   });
 }
 
+/* LAZYAMB-v1: the Ambargo page (729 rows, charts, map) is drawn when its tab is opened, not at every load / data update
+   while another page is on screen */
+let ambDirty = false;
+function ambOnScreen(){ const a = document.getElementById('app'); return !!(a && a.classList.contains('view-ambargo')); }
 function renderAmbargo(){
+  if(!ambOnScreen()){ ambDirty = true; return; }
+  const was = ambDirty;
+  ambDirty = false;
+  renderAmbargoNow();
+  if(was){ try { if(typeof window.flReapplyDesign === 'function') window.flReapplyDesign(); } catch(e){} }   /* saved design edits of the rows drawn late */
+}
+/* however the Ambargo page comes on screen (tab, link, restored view), a pending drawing is done then */
+try {
+  const appObs = document.getElementById('app');
+  if(appObs && typeof MutationObserver === 'function') new MutationObserver(()=>{
+    if(ambDirty && ambOnScreen()) setTimeout(()=>{ if(ambDirty && ambOnScreen()){ try { renderAmbargo(); } catch(e){ console.warn('[FL] ambargo render', e); } } }, 80);
+  }).observe(appObs, { attributes:true, attributeFilter:['class'] });
+} catch(e){}
+function renderAmbargoNow(){
   const rows = ambVisible();
   const loM = AMB_MONTHS[ambFrom] || AMB_MONTHS[0] || '';
   const hi0 = AMB_MONTHS[ambTo] || AMB_MONTHS[AMB_MONTHS.length-1] || '';
@@ -23099,6 +23117,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       }, 50);
     }
     if(view === 'ambargo'){
+      /* LAZYAMB-v1: the first opening is drawn by initAmbMap(); later openings redraw here if the data changed meanwhile */
+      if(ambDirty && typeof ambMap !== 'undefined' && ambMap){ try { renderAmbargo(); } catch(err){ console.error('ambargo render:', err); } }
       setTimeout(()=>{
         try { initAmbMap(); if(typeof ambMap !== 'undefined' && ambMap.invalidateSize) ambMap.invalidateSize(); }
         catch(err){ console.error('ambargo view:', err); }
@@ -23202,12 +23222,34 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     });
   }
 
-  /* ---------- apply saved edits ---------- */
+  /* FASTDESIGN-v1: a saved edit's key is its element's path from <body> (tag:n>tag:n…). Outside the design mode only the
+     few elements that edits point at are looked up by that path; tagging every element of the page (pathOf on tens of
+     thousands of nodes, several times per load) took seconds on a phone. The design mode still tags everything. */
+  const PATH_RE = /^[a-z][a-z0-9-]*:\d+(?:>[a-z][a-z0-9-]*:\d+)*$/i;
+  function elByPath(k){
+    if(!PATH_RE.test(k)) return null;
+    let el = document.body;
+    for(const part of k.split('>')){
+      const i = part.lastIndexOf(':'), c = el.children[+part.slice(i + 1) - 1];
+      if(!c || c.tagName.toLowerCase() !== part.slice(0, i).toLowerCase()) return null;
+      el = c;
+    }
+    return el;
+  }
+  function editTarget(k){
+    const sel = CSS.escape(k);
+    let el = document.querySelector(`[data-insp="${sel}"]`) || document.querySelector(`[data-edit="${sel}"]`) || document.querySelector(`[data-img="${sel}"]`);
+    if(!el){ el = elByPath(k); if(el && !el.dataset.insp) el.dataset.insp = k; }
+    return el;
+  }
   function applyEdits(){
-    tagEditable();
-    /* give every element a stable inspector id so saved CSS re-attaches */
-    document.querySelectorAll('#app *, #losses-view *, #desk-view *, #skull-view *, #ambargo-view *')
-      .forEach(el=>{ if(!el.dataset.insp) el.dataset.insp = pathOf(el); });
+    const full = document.body.classList.contains('admin-on');
+    if(full){
+      tagEditable();
+      /* give every element a stable inspector id so saved CSS re-attaches */
+      document.querySelectorAll('#app *, #losses-view *, #desk-view *, #skull-view *, #ambargo-view *')
+        .forEach(el=>{ if(!el.dataset.insp) el.dataset.insp = pathOf(el); });
+    }
     Object.entries(edits).forEach(([k,v])=>{
       if(!v || typeof v !== 'object') return;
       if(k === '__theme__'){
@@ -23220,8 +23262,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         return;
       }
       if(k === '__banner__' || k.startsWith('__bg__') || k.startsWith('__cards__')) return;
-      const el = document.querySelector(`[data-edit="${CSS.escape(k)}"]`)
-              || document.querySelector(`[data-img="${CSS.escape(k)}"]`);
+      const el = full ? (document.querySelector(`[data-edit="${CSS.escape(k)}"]`) || document.querySelector(`[data-img="${CSS.escape(k)}"]`))
+                      : editTarget(k);
       if(!el) return;
       if(v.inner !== undefined) el.innerHTML = v.inner;
       if(v.html !== undefined) el.innerHTML = v.html;
@@ -28716,7 +28758,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   function applyInspEdits(){
     Object.entries(edits).forEach(([k,v])=>{
       if(!v || !v.css) return;
-      const el = document.querySelector(`[data-insp="${CSS.escape(k)}"]`);
+      const el = document.querySelector(`[data-insp="${CSS.escape(k)}"]`) || editTarget(k);   /* FASTDESIGN-v1 */
       if(el) applyCss(el, v.css);
     });
   }
@@ -30187,7 +30229,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261221-2320';
+  var BUILD = '20261221-2350';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }

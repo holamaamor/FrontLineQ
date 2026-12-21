@@ -1,5 +1,5 @@
 /* FRONTLINES — service worker (çevrimdışı açılış + sağlam otomatik güncelleme)
-   Sürüm: 20261221-2320
+   Sürüm: 20261221-2350
    • Kurulum hafif: hiçbir büyük dosya indirmez, anında biter (eskiden 36 MB'lık sayfa kurulumda iniyordu;
      telefonda yarım kalınca yeni sürüm hiç devreye giremiyordu).
    • index.html → önce önbellek (anında açılır). Arkada önce küçük bir HEAD isteğiyle "değişti mi?" bakılır;
@@ -13,7 +13,7 @@
      (asıl güncel veri GitHub veri deposundan sayfa tarafından okunur — bkz. FL_DATA_BASE)
    • Leaflet / yazı tipleri → önbellekte kalır. Harita karoları, Telegram, Catbox vb. dış istekler → karışılmaz
    • CDNROUTE-v1: veri deposu dosyaları ve release videoları Cloudflare'dan okunur, yoksa GitHub'dan */
-const VER = '20261221-2320';
+const VER = '20261221-2350';
 const APP = 'fl-app';
 const DATA = 'fl-data';
 const LIBS = 'fl-libs-1';
