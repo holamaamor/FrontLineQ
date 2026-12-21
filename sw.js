@@ -11,7 +11,8 @@
    • Sayfa istek üzerine ("check") güncelleme denetler; yenisi inince sayfaya "fl-updated" haberi gider.
    • data.json / auto.json (siteyle gelen kopya) → önce ağ (6 sn), olmazsa son önbellek
      (asıl güncel veri GitHub veri deposundan sayfa tarafından okunur — bkz. FL_DATA_BASE)
-   • Leaflet / yazı tipleri → önbellekte kalır. Harita karoları, Telegram, Catbox vb. dış istekler → karışılmaz */
+   • Leaflet / yazı tipleri → önbellekte kalır. Harita karoları, Telegram, Catbox vb. dış istekler → karışılmaz
+   • CDNROUTE-v1: veri deposu dosyaları ve release videoları Cloudflare'dan okunur, yoksa GitHub'dan */
 const VER = '20261220-1900';
 const APP = 'fl-app';
 const DATA = 'fl-data';
@@ -19,6 +20,29 @@ const LIBS = 'fl-libs-1';
 const SMALL = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const LIB_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const SIGKEY = './__index-sig';
+
+/* CDNROUTE-v1: files of the data repository (data.json, geo/events.json, covers …) and its release videos are
+   read from Cloudflare (R2 bucket behind the frontlines-media Worker) instead of GitHub. Anything Cloudflare does
+   not have yet — or any error there — falls back to the GitHub address, so nothing breaks while copies catch up.
+   Byte ranges are passed on (video seeking). CDN = '' → off. */
+const CDN = '';
+const RAW_PREFIX = 'https://raw.githubusercontent.com/holamaamor/frontlineq-data/main/';
+const REL_RE = /^https:\/\/github\.com\/holamaamor\/frontlineq-data\/releases\/download\/(tgv-\d{4}-\d{2})\/([^?#]+)$/;
+function cdnUrl(url) {
+  if (!CDN) return '';
+  if (url.startsWith(RAW_PREFIX)) return CDN + url.slice(RAW_PREFIX.length).split('#')[0];
+  const m = REL_RE.exec(url.split('#')[0]);
+  return m ? CDN + 'v/' + m[1] + '/' + m[2] : '';
+}
+async function viaCdn(req, url) {
+  const h = new Headers();
+  for (const k of ['range', 'if-none-match', 'if-range']) { const v = req.headers.get(k); if (v) h.set(k, v); }
+  try {
+    const r = await fetch(url, { headers: h, mode: 'cors', credentials: 'omit', cache: req.cache === 'only-if-cached' ? 'default' : req.cache });
+    if (r.ok || r.status === 206 || r.status === 304) return r;
+  } catch (err) {}
+  return fetch(req);                                    /* not on Cloudflare yet / any error: the original address */
+}
 
 self.addEventListener('install', e => {
   self.skipWaiting();                                   /* büyük iş yok → kurulum anında biter */
@@ -222,7 +246,9 @@ self.addEventListener('fetch', e => {
     if (/\.(png|svg|webmanifest|ico)$/.test(u.pathname)) { e.respondWith(same(req)); return; }
     return;
   }
-  if (LIB_HOSTS.includes(u.hostname)) e.respondWith(lib(req));
+  if (LIB_HOSTS.includes(u.hostname)) { e.respondWith(lib(req)); return; }
+  const cdn = cdnUrl(req.url);
+  if (cdn) e.respondWith(viaCdn(req, cdn));
 });
 
 /* sayfadan gelen istekler: 'ver' (sürüm sor) · 'check' (güncelleme denetle) */
