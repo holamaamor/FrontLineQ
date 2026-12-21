@@ -1,0 +1,8 @@
+{
+  // CFPAGES-v1: the site as a Cloudflare Worker with static assets, deployed by Workers Builds on every push to
+  // main (Cloudflare dashboard: Workers & Pages → frontlines). GitHub Pages keeps serving the same files.
+  // Requests to static assets are free and unlimited; _headers is honoured. .assetsignore keeps repo files out.
+  "name": "frontlines",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}
