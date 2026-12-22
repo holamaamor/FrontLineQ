@@ -6680,7 +6680,12 @@ function flYtId(u){
   return m ? m[1] : '';
 }
 function flYtThumb(u){ const id = flYtId(u); return id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : ''; }
-function flYtEmbed(u){ const id = flYtId(u); return id ? 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1' : ''; }
+function flYtStart(u){   /* EDGEO-v2: ?t=424 / &t=424s / &t=7m4s / &start=424 → seconds */
+  const m = /[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?(?:&|$)/.exec(String(u || ''));
+  if(!m) return 0;
+  return (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0));
+}
+function flYtEmbed(u){ const id = flYtId(u), st = flYtStart(u); return id ? 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0&playsinline=1' + (st ? '&start=' + st : '') : ''; }
 /* the picture to show for a media entry in an <img>: a YouTube video shows its thumbnail */
 function flMediaThumb(m){ return flYtId(m) ? flYtThumb(m) : m; }
 const FL_YT_BADGE = '';   /* no play mark on YouTube tiles (owner's choice): the thumbnail alone */
@@ -25547,9 +25552,15 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     edPut('date', FLink.isoLocal(res.date), 'date', filled);
     if(edTab === 'events'){
       /* EMOJI-v1: emojis are dropped from the title (the Text and the source keep them) */
-      const ctl = edStripEmoji(res.title), ctx = edStripEmoji(res.text);
+      /* EDGEO-v2: @mentions and bare links are not a title (a geolocator's post is often only "@GeoConfirmed @UAControlMap …") */
+      const edWords = s=>{ const c = String(s || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim()
+          .replace(/^(?:[.\s]*@\w{1,30}[\s,]*)+/, '').replace(/(?:[\s,]*@\w{1,30})+[\s.]*$/, '').trim();
+        if(c === String(s || '').replace(/\s+/g, ' ').trim()) return String(s || '');   /* nothing stripped: as it was */
+        return c.split(' ').filter(w=> /\p{L}{2,}/u.test(w)).length >= 3 ? c : ''; };
+      const w1 = edWords(res.title), w2 = edWords(res.text);
+      const ctl = edStripEmoji(w1), ctx = edStripEmoji(w2);
       const t = ctl ? (FLink.titleFromText(ctl, 160) || ctl) : FLink.titleFromText(ctx);
-      if((res.title && ctl !== res.title) || (!ctl && res.text && ctx !== res.text)) res.notes = (res.notes || []).concat('Emojis were removed from the title.');
+      if((w1 && ctl !== w1) || (!ctl && w2 && ctx !== w2)) res.notes = (res.notes || []).concat('Emojis were removed from the title.');
       edPut('title', t, 'title', filled);
       /* TGSRC-v1: a Telegram post inside the link's content is the main source (the pasted link is then only where it was found) */
       const tgm = (res.tgLinks && res.tgLinks[0]) || '';
@@ -25572,9 +25583,21 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
           if(!/^https?:\/\/(?:www\.)?(?:x\.com|twitter\.com|pbs\.twimg\.com|video\.twimg\.com|abs\.twimg\.com|api\.fxtwitter\.com)\b/i.test(u) && seen.indexOf(u) < 0) seen.push(u);
           return u;
         });
+        /* EDGEO-v2: no Telegram post, but the X post links the original video (YouTube / Facebook / Instagram) — that is the main source */
+        const ORD = ['yt', 'fb', 'fbs', 'ig'];
+        const orig = seen.map(edOrigOf).filter(Boolean).sort((a, b)=> ORD.indexOf(a.kind) - ORD.indexOf(b.kind))[0];
+        if(orig){
+          res.origMain = orig;
+          res.notes = (res.notes || []).concat('Main source: the original ' + ({ yt:'YouTube', fb:'Facebook', fbs:'Facebook', ig:'Instagram' })[orig.kind]
+            + ' post the X post links to (' + orig.url.replace(/^https?:\/\/(?:www\.)?/, '') + ') — the X post only re-shares it and goes under Extra sources.');
+          try {
+            const xs = document.querySelector('#ed-form [data-k="extraSrc"]');
+            if(xs && link && xs.value.indexOf(link) < 0){ xs.value = (xs.value.trim() ? xs.value.trim() + '\n' : '') + link; xs.dispatchEvent(new Event('input', { bubbles:true })); }
+          } catch(e){}
+        } else
         res.notes = (res.notes || []).concat('No Telegram post link found in this post or in its thread' + (seen.length ? ' (links seen: ' + seen.slice(0, 3).map(u=> u.replace(/^https?:\/\//, '')).join(', ') + ')' : ' (the post contains no links)') + ' — the pasted link is the main source.');
       }
-      if(!edPut('mainSrc', tgm || link, tgm ? 'main source (Telegram)' : 'main source', filled) && tgm)
+      if(!edPut('mainSrc', tgm || (res.origMain && res.origMain.url) || link, tgm ? 'main source (Telegram)' : (res.origMain ? 'main source (original post)' : 'main source'), filled) && tgm)
         res.notes = (res.notes || []).concat('Main source was already filled, so it was left as it is — the Telegram post is ' + tgm.replace(/^https:\/\//, '') + '.');
       if(res.coords) edPut('coord', res.coords[0] + ', ' + res.coords[1], 'coordinates', filled);
       if(mi && mi.videos) edPut('video', '1', 'video flag', filled);
@@ -25698,6 +25721,82 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   /* MTPROTO-v1: a public post's video as a release file — the GitHub job (tg-release.yml) takes it from the web view or,
      when Telegram hides large videos there, straight from Telegram with the inbox bot. Returns the media value
      (release address + the cover as poster). */
+  /* EDGEO-v2: the original post a geolocation repost points to (YouTube / Facebook / Instagram) */
+  const ED_ORIG_RX = [
+    ['yt', /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i],
+    ['fb', /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/(?:reel\/|watch\/?\?v=|[A-Za-z0-9_.-]+\/videos\/(?:[A-Za-z0-9_.-]+\/)?)(\d{6,25})/i],
+    ['fbs', /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/share\/[rv]\/([A-Za-z0-9]{6,30})/i],
+    ['ig', /^https?:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,20})/i],
+  ];
+  function edOrigOf(u){
+    for(const [k, rx] of ED_ORIG_RX){ const m = rx.exec(String(u || '')); if(m) return { kind:k, code:m[1], url:String(u).split('#')[0] }; }
+    return null;
+  }
+  /* "7:04-9:10 - …" in a GeoConfirmed description: where the clip starts in the original video */
+  function edSegStart(desc){
+    const m = /(?:^|\s)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*[-–]/.exec(String(desc || ''));
+    if(!m) return 0;
+    return m[3] ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+  }
+  let edGeoSeg = 0;   /* set by GEO BOX → NEW EVENT for the run it starts */
+  async function edOrigMedia(o, poster){
+    if(o.kind === 'yt') return 'https://www.youtube.com/watch?v=' + o.code + (edGeoSeg ? '&t=' + edGeoSeg + 's' : '');
+    if(!FPub.hasToken()) return '';
+    const tag = 'tgv-' + new Date().toISOString().slice(0, 7);
+    await FPub.dispatch('tg-release.yml', { items: tag + '|' + o.url + '|1' });   /* EXTVIDEO-v1 copies the reel */
+    return FPub.releaseUrl(tag, o.kind + '-' + o.code + '-1.mp4') + (poster ? '#flvposter=' + encodeURIComponent(poster) : '');
+  }
+  /* the X post only re-shares: its video is swapped for the original's (the X copy stays when that cannot be done) */
+  async function edSwapToOriginal(res, filled){
+    const o = res.origMain;
+    const isXVid = m=> typeof m === 'string' && (/video\.twimg\.com|\/releases\/download\/tgv-\d{4}-\d{2}\/x-\d+-\d+\.mp4/.test(m));
+    const i = edMedia.findIndex(isXVid);
+    let val = '';
+    try { val = await edOrigMedia(o, i >= 0 ? flTgPoster(edMedia[i]) : ''); } catch(e){ val = ''; }
+    if(!val){ res.notes = (res.notes || []).concat('The original\'s video could not be copied here (no GitHub token in this browser) — the X copy stays as the media.'); return; }
+    if(i >= 0) edMedia[i] = val; else edMedia.unshift(val);
+    if(edMediaRedraw) edMediaRedraw();
+    filled.push('media from the original post');
+    res.notes = (res.notes || []).concat(o.kind === 'yt'
+      ? 'Media: the original YouTube video' + (edGeoSeg ? ' (starts at ' + Math.floor(edGeoSeg / 60) + ':' + String(edGeoSeg % 60).padStart(2, '0') + ')' : '') + ' instead of the X copy.'
+      : 'Media: the original ' + (o.kind === 'ig' ? 'Instagram' : 'Facebook') + ' video is being copied to Frontlines (a few minutes) instead of the X copy.');
+  }
+  /* GeoConfirmed's short description → an event type (used when the footage post itself says nothing) */
+  const ED_GC_TYPES = [
+    ['pow / surrender', /prisoners?\b|\bpows?\b|surrender|captur\w* (?:an? |two |\d+ )?(?:russian |ukrainian |ru |ua )?(?:soldiers?|servicem[ae]n)/i],
+    ['fiber-optic fpv', /fib(?:er|re)[\s-]?optic/i],
+    ['ugv operation', /\bugvs?\b|ground (?:robot|drone)/i],
+    ['usv attack', /\busvs?\b|sea drone|naval drone/i],
+    ['radar / ew hit', /(?:destroy|strik|hit|damag)\w*[^.]{0,30}(?:radar|\bew\b|electronic warfare)|(?:radar|\bew\b|electronic warfare)[^.]{0,30}(?:destroyed|hit|struck|attacked)/i],
+    ['electronic warfare', /electronic(?:ally)? (?:warfare|intercept|suppress)/i],
+    ['interceptor', /interceptor/i],
+    ['missile intercept', /missile[^.]{0,20}intercept|intercept\w*[^.]{0,20}missile/i],
+    ['drone shootdown', /intercept|shoots? down|shot down|downs a/i],
+    ['mid-range strike', /middle strike|mid[\s-]?range|hornet|\bdarts\b/i],
+    ['drone bombing', /drop(?:s|ped|ping)?\b[^.]{0,30}(?:grenade|explosive|munition|bomb|mine)|grenade drop|bomber (?:uav|drone)|vampire|baba[\s-]?yaga/i],
+    ['airstrike', /airstrike|air strike|glide bomb|\bjdam\b|\bgbu|aasm|hammer|aircraft carried out/i],
+    ['cruise missile', /flamingo|\bfp-5\b|long neptune|cruise missile/i],
+    ['ballistic missile', /ballistic|\bfp-7\b|iskander/i],
+    ['missile strike', /himars|gmlrs|atacms|storm shadow|neptune|missile/i],
+    ['mlrs strike', /\bmlrs\b|\bgrad\b|uragan|smerch/i],
+    ['mortar', /mortar/i],
+    ['artillery', /artillery|shelling|shelled|howitzer|msta|\bdana\b|caesar|bohdana/i],
+    ['fpv strike', /\bfpvs?\b|drones? (?:strike|attack|hit)|(?:attacked|hit|targeted) (?:by|with) a drone|kamikaze drone/i],
+    ['ammo depot hit', /arsenal|ammo(?:unition)? (?:depot|storage)/i],
+    ['bridge / rail hit', /locomotive|\btrain\b|railway|(?:strik|hit|attack|destroy|damag)\w*[^.]{0,30}bridge/i],
+    ['armor hit', /(?:destroy|damag|knock)\w*[^.]{0,40}\b(?:tanks?|bmps?|btrs?|mt-?lbs?|afvs?|ifvs?|apcs?|kirpi|armou?red)\b/i],
+    ['vehicle hit', /(?:destroy|damag)\w*[^.]{0,40}\b(?:atvs?|trucks?|cars?|vehicles?|buggy|motorcycles?|pickups?)\b/i],
+    ['evacuation', /evacuat/i],
+    ['sabotage', /car bomb|sabotage/i],
+    ['ambush', /ambush/i],
+    ['assault', /(?<!air )assault(?! (?:regiment|brigade|battalion|corps|troops|company|division|forces))|storming|clearing|cleared/i],
+  ];
+  function edGcType(desc){
+    const t = String(desc || '');
+    for(const [k, rx] of ED_GC_TYPES) if(rx.test(t)) return k;
+    return '';
+  }
+
   async function edTgToRelease(link, slot, cover){
     const p = flTelegramParts(link);
     if(!p) throw new Error('not a public Telegram post');
@@ -26636,6 +26735,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       const filled = [];
       const mi = await edAddResolvedMedia(res);
       edApplyResult(res, filled, mi);
+      if(res.origMain && edTab === 'events') await edSwapToOriginal(res, filled);   /* EDGEO-v2 */
       if(edTab === 'desk' && res.threadRest && res.threadRest.length){
         if(!edThread.length){
           edThread = res.threadRest.map(edThreadRec);
@@ -26714,6 +26814,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     media:()=> edMedia.slice(),
     setMedia:a=>{ edMedia = Array.isArray(a) ? a.slice() : []; if(edMediaRedraw) edMediaRedraw(); },
     tab:()=> edTab,
+    geoNew:it=> edGeoNew(it),
   };
 
   /* panodan görsel yapıştır (ekran görüntüsü, kopyalanan resim) */
@@ -27741,7 +27842,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     edGeoPending = it.id;
     edGeoPendingGroup = prep ? prep.ids.slice() : null;
     const filled = [];
-    const fill = ()=>{
+    const fill = late=>{
       if(prep){
         edPut('title', prep.t, 'title', filled);
         /* the type select always has a value, so it is set directly (once); QUICK ADD's keyword guess then leaves it */
@@ -27754,23 +27855,65 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       if(it.lat != null) edPut('coord', (+it.lat).toFixed(6) + ', ' + (+it.lon).toFixed(6), 'coordinates', filled);
       edPut('geoSrc', it.url, 'geolocation source', filled);
       edPut('date', it.date, 'date', filled);
-      if(it.unit){ let d = null; try { d = FUnit.detect([it.unit], { noHandle:true }); } catch(e){} if(d && d.label) edPut('unit', d.label, 'unit', filled); }
+      if(it.unit){
+        /* EDGEO-v2: also try the short form ('6th Special Purpose Regiment "Ranger"' → '6th Ranger Regiment') */
+        const u0 = String(it.unit).trim(), mm = /^(\d+\w*)\s+(.*?)\b(Regiment|Brigade|Battalion|Division|Corps|Center|Centre|Detachment|Group)\b\s*["«“']([^"»”']+)["»”']/i.exec(u0);
+        let d = null;
+        for(const v of [u0].concat(mm ? [mm[1] + ' ' + mm[4] + ' ' + mm[3], mm[1] + ' ' + mm[2] + mm[3]] : [])){
+          try { d = FUnit.detect([v], { noHandle:true }); } catch(e){ d = null; }
+          if(d && d.label && !d.ambiguous) break; d = null;
+        }
+        if(d) edPut('unit', d.label, 'unit', filled);
+        /* a unit the site's list does not know is still written as GeoConfirmed names it — after the post had its say */
+        else if(late) edPut('unit', u0.replace(/"([^"]+)"/g, '«$1»'), 'unit', filled);
+      }
+      if(!prep){   /* EDGEO-v2: the type from GeoConfirmed's description when there is no prepared draft */
+        const ty = edGcType(it.desc), ts = document.querySelector('#ed-form [data-k="type"]');
+        if(ty && ts && ts.dataset.touched !== '1' && Array.prototype.some.call(ts.options, o=> o.value === ty)){
+          ts.value = ty; ts.dataset.touched = '1'; ts.dispatchEvent(new Event('change', { bubbles:true })); filled.push('event type (' + ty + ')');
+        }
+      }
     };
     fill();
     const isTg = u=> /^https?:\/\/t\.me\//i.test(u);
     const isX = u=> /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+/i.test(u);
     const srcs = (it.src || []).filter(u=> /^https?:\/\//i.test(u));
-    const src = prep ? (prep.m || '') : (srcs.find(isTg) || srcs.find(isX) || srcs[0] || (it.links || []).find(isTg) || '');
+    /* EDGEO-v2: the footage's own post first — Telegram, then YouTube, then a Facebook / Instagram reel; a geolocator's X post last */
+    const oKind = k=> u=>{ const o = edOrigOf(u); return !!(o && o.kind === k); };
+    const src = prep ? (prep.m || '') : (srcs.find(isTg) || srcs.find(oKind('yt')) || srcs.find(oKind('fb')) || srcs.find(oKind('fbs')) || srcs.find(oKind('ig'))
+      || srcs.find(isX) || srcs[0] || (it.links || []).find(isTg) || '');
     const inp = document.getElementById('ed-link-url');
-    if(src && inp){ inp.value = src; try { await edLinkRun(src); } catch(e){} }
+    edGeoSeg = edSegStart(it.desc);
+    if(src && inp){
+      inp.value = src;
+      try { await edLinkRun(src); } catch(e){}
+      /* a YouTube original starts where the geolocated clip starts */
+      const yo = edOrigOf(src);
+      if(yo && yo.kind === 'yt' && edGeoSeg){
+        const k = edMedia.findIndex(m=> typeof m === 'string' && flYtId(m) === yo.code && !flYtStart(m));
+        if(k >= 0){ edMedia[k] = 'https://www.youtube.com/watch?v=' + yo.code + '&t=' + edGeoSeg + 's'; if(edMediaRedraw) edMediaRedraw(); filled.push('video start ' + Math.floor(edGeoSeg / 60) + ':' + String(edGeoSeg % 60).padStart(2, '0')); }
+      }
+      /* the geolocator's post is kept under Extra sources when it is not the main source */
+      const gx = srcs.find(isX);
+      if(gx && gx !== src){ try { const xs = document.querySelector('#ed-form [data-k="extraSrc"]'); if(xs && xs.value.indexOf(gx) < 0){ xs.value = (xs.value.trim() ? xs.value.trim() + '\n' : '') + gx; } } catch(e){} }
+    }
+    edGeoSeg = 0;
     if(edTab !== 'events' || edGeoPending !== it.id) return;
-    fill();
+    fill(true);
     const G = window.__flEdGeo;
     if(G && it.url && !G.get().length){ try { const n = await G.fromLink(it.url); if(n > 0) filled.push(n + ' geolocation photo' + (n > 1 ? 's' : '')); } catch(e){} }
     if(edTab !== 'events' || edGeoPending !== it.id) return;
     const title = document.querySelector('#ed-form [data-k="title"]');
     if(title && !title.value.trim()){
-      title.value = [it.unit || '', [it.place, it.oblast ? it.oblast + ' Oblast' : ''].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
+      /* EDGEO-v2: unit — what GeoConfirmed says happened, in place (timestamps and "(date unclear)"-type notes dropped) */
+      const act = String(it.desc || '').replace(/^\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[-–]\s*\d{1,2}:\d{2}(?::\d{2})?)?\s*[-–:]?\s*/, '')
+        .replace(/\((?:area|date unclear|approx\.?|approximate|claimed)\)/gi, '').replace(/\s+/g, ' ').trim().replace(/[.,;:\s]+$/, '');
+      const where = [it.place, it.oblast ? it.oblast + ' Oblast' : ''].filter(Boolean).join(', ');
+      const uf = document.querySelector('#ed-form [data-k="unit"]');
+      const unit = (uf && uf.value.trim()) || String(it.unit || '').replace(/"([^"]+)"/g, '«$1»').trim();
+      title.value = act && act.length >= 6
+        ? (unit ? unit + ': ' : '') + act.charAt(0).toUpperCase() + act.slice(1) + (where ? ' — ' + where : '')
+        : [unit, where].filter(Boolean).join(' — ');
       filled.push('title');
     }
     const note = document.getElementById('ed-link-status');
@@ -30229,7 +30372,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261221-2350';
+  var BUILD = '20261223-0240';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
