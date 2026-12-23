@@ -25586,7 +25586,17 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         /* EDGEO-v2: no Telegram post, but the X post links the original video (YouTube / Facebook / Instagram) — that is the main source */
         const ORD = ['yt', 'fb', 'fbs', 'ig'];
         const orig = seen.map(edOrigOf).filter(Boolean).sort((a, b)=> ORD.indexOf(a.kind) - ORD.indexOf(b.kind))[0];
-        if(orig){
+        /* a unit's own X account is itself an original: it stays the main source, the other copy goes under Extra sources */
+        const xh = String((res.author && res.author.handle) || (/x\.com\/([^/]+)\/status/i.exec(link || '') || [])[1] || '').replace(/^@/, '');
+        let xOwn = ED_OFFICIAL_X.has(xh.toLowerCase());
+        if(!xOwn && xh){ try { xOwn = !!FUnit.byHandle(xh); } catch(e){} }
+        if(orig && xOwn){
+          try {
+            const xs = document.querySelector('#ed-form [data-k="extraSrc"]');
+            if(xs && xs.value.indexOf(orig.url) < 0){ xs.value = (xs.value.trim() ? xs.value.trim() + '\n' : '') + orig.url; xs.dispatchEvent(new Event('input', { bubbles:true })); }
+          } catch(e){}
+          res.notes = (res.notes || []).concat('@' + xh + ' is the unit\'s own account, so its post stays the main source; the ' + ({ yt:'YouTube', fb:'Facebook', fbs:'Facebook', ig:'Instagram' })[orig.kind] + ' copy went under Extra sources.');
+        } else if(orig){
           res.origMain = orig;
           res.notes = (res.notes || []).concat('Main source: the original ' + ({ yt:'YouTube', fb:'Facebook', fbs:'Facebook', ig:'Instagram' })[orig.kind]
             + ' post the X post links to (' + orig.url.replace(/^https?:\/\/(?:www\.)?/, '') + ') — the X post only re-shares it and goes under Extra sources.');
@@ -25732,6 +25742,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     for(const [k, rx] of ED_ORIG_RX){ const m = rx.exec(String(u || '')); if(m) return { kind:k, code:m[1], url:String(u).split('#')[0] }; }
     return null;
   }
+  const ED_OFFICIAL_X = new Set(['425skala','15obrar','usf_army','411wings','413_raid','414magyarbirds','24th_brigade','davinci_army','45oabr','3sofua',
+    'luhanskdpsu','defenceu','strixkhua_','generalstaffua','sof_ukr','umftteam','achilles_429','skelya425','punisher_drone','zelenskyyua','di_ukraine','ab3army','1unit_army']);
   /* "7:04-9:10 - …" in a GeoConfirmed description: where the clip starts in the original video */
   function edSegStart(desc){
     const m = /(?:^|\s)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*[-–]/.exec(String(desc || ''));
@@ -25765,11 +25777,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   const ED_GC_TYPES = [
     ['pow / surrender', /prisoners?\b|\bpows?\b|surrender|captur\w* (?:an? |two |\d+ )?(?:russian |ukrainian |ru |ua )?(?:soldiers?|servicem[ae]n)/i],
     ['fiber-optic fpv', /fib(?:er|re)[\s-]?optic/i],
-    ['ugv operation', /\bugvs?\b|ground (?:robot|drone)/i],
+    ['ugv operation', /\bugvs?\b|ground (?:robot|drone)/i,
+      /(?:destroy|hit|attack|struck|stop)\w*[^.]{0,40}(?:\bugvs?\b|ground (?:robot|drone))|(?:\bugvs?\b|ground (?:robot|drone))s?[^.]{0,40}(?:destroyed|hit|attacked|explodes|struck)/i],
     ['usv attack', /\busvs?\b|sea drone|naval drone/i],
     ['radar / ew hit', /(?:destroy|strik|hit|damag)\w*[^.]{0,30}(?:radar|\bew\b|electronic warfare)|(?:radar|\bew\b|electronic warfare)[^.]{0,30}(?:destroyed|hit|struck|attacked)/i],
     ['electronic warfare', /electronic(?:ally)? (?:warfare|intercept|suppress)/i],
-    ['interceptor', /interceptor/i],
+    ['interceptor', /interceptor|intercept\w* by (?:an? )?(?:ukrainian )?(?:fpv|drone)/i],
     ['missile intercept', /missile[^.]{0,20}intercept|intercept\w*[^.]{0,20}missile/i],
     ['drone shootdown', /intercept|shoots? down|shot down|downs a/i],
     ['mid-range strike', /middle strike|mid[\s-]?range|hornet|\bdarts\b/i],
@@ -25778,7 +25791,8 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     ['cruise missile', /flamingo|\bfp-5\b|long neptune|cruise missile/i],
     ['ballistic missile', /ballistic|\bfp-7\b|iskander/i],
     ['missile strike', /himars|gmlrs|atacms|storm shadow|neptune|missile/i],
-    ['mlrs strike', /\bmlrs\b|\bgrad\b|uragan|smerch/i],
+    ['mlrs strike', /\bmlrs\b|\bgrad\b|uragan|smerch/i,
+      /(?:\bmlrs\b|\bgrad\b|uragan|smerch|bm-\d+)[^.]{0,50}(?:destroyed|hit|getting hit|struck)|(?:destroy|hit|struck)\w*[^.]{0,30}(?:\bmlrs\b|\bgrad\b|uragan|smerch)/i],
     ['mortar', /mortar/i],
     ['artillery', /artillery|shelling|shelled|howitzer|msta|\bdana\b|caesar|bohdana/i],
     ['fpv strike', /\bfpvs?\b|drones? (?:strike|attack|hit)|(?:attacked|hit|targeted) (?:by|with) a drone|kamikaze drone/i],
@@ -25793,7 +25807,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   ];
   function edGcType(desc){
     const t = String(desc || '');
-    for(const [k, rx] of ED_GC_TYPES) if(rx.test(t)) return k;
+    for(const [k, rx, not] of ED_GC_TYPES) if(rx.test(t) && !(not && not.test(t))) return k;   /* "not": the thing is the target, not the weapon */
     return '';
   }
 
@@ -27880,7 +27894,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const srcs = (it.src || []).filter(u=> /^https?:\/\//i.test(u));
     /* EDGEO-v2: the footage's own post first — Telegram, then YouTube, then a Facebook / Instagram reel; a geolocator's X post last */
     const oKind = k=> u=>{ const o = edOrigOf(u); return !!(o && o.kind === k); };
-    const src = prep ? (prep.m || '') : (srcs.find(isTg) || srcs.find(oKind('yt')) || srcs.find(oKind('fb')) || srcs.find(oKind('fbs')) || srcs.find(oKind('ig'))
+    const ownX = u=>{ const h = (/x\.com\/([^/]+)\/status/i.exec(u || '') || [])[1] || ''; if(!h) return false;
+      if(ED_OFFICIAL_X.has(h.toLowerCase())) return true; try { return !!FUnit.byHandle(h); } catch(e){ return false; } };
+    const src = prep ? (prep.m || '') : (srcs.find(isTg) || srcs.find(u=> isX(u) && ownX(u)) || srcs.find(oKind('yt')) || srcs.find(oKind('fb')) || srcs.find(oKind('fbs')) || srcs.find(oKind('ig'))
       || srcs.find(isX) || srcs[0] || (it.links || []).find(isTg) || '');
     const inp = document.getElementById('ed-link-url');
     edGeoSeg = edSegStart(it.desc);
@@ -30372,7 +30388,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261223-0240';
+  var BUILD = '20261223-0520';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
