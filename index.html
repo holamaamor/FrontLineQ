@@ -6679,7 +6679,20 @@ function flYtId(u){
   const m = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i.exec(String(u || '').trim());
   return m ? m[1] : '';
 }
-function flYtThumb(u){ const id = flYtId(u); return id ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : ''; }
+function flYtThumb(u){ const id = flYtId(u); return id ? 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg' : ''; }
+/* OWNCOVER-v1: YouTube's own thumbnail at its largest (1280 px). A video without one gets a 120 px grey placeholder
+   from maxresdefault — that and any error fall back to hqdefault (480 px), before the image's own handlers run. */
+(function(){
+  const fix = e=>{
+    const im = e.target;
+    if(!im || im.tagName !== 'IMG') return;
+    const s = im.currentSrc || im.src || '';
+    if(s.indexOf('/maxresdefault.jpg') < 0) return;
+    if(e.type === 'error' || im.naturalWidth <= 120){ e.stopImmediatePropagation(); im.src = s.replace('/maxresdefault.jpg', '/hqdefault.jpg'); }
+  };
+  document.addEventListener('load', fix, true);
+  document.addEventListener('error', fix, true);
+})();
 function flYtStart(u){   /* EDGEO-v2: ?t=424 / &t=424s / &t=7m4s / &start=424 → seconds */
   const m = /[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(\d+)?s?(?:&|$)/.exec(String(u || ''));
   if(!m) return 0;
@@ -30388,7 +30401,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261223-0520';
+  var BUILD = '20261224-2130';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
