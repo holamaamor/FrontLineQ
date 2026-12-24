@@ -13260,7 +13260,18 @@ function renderFeed(){
      sıralamayı front/sektör belirlemez, yalnızca tarih (evSeq) belirler. */
   let evs = EVENTS.filter(e=> (activeFront==="all" || e.front===activeFront) && dateMatches(e.date));
   if(activeTag) evs = evs.filter(e=>(e.tags||[]).includes(activeTag));
-  evs = evs.slice().sort((a,b)=> evSeq(b) - evSeq(a));
+  /* FEEDORDER-v1: geolocation records from geo/events.json (_gxf) have no time of adding — they sit at the end of
+     EVENTS, so ordering by position put them above every newer event. They now go in by their date: after the
+     events of the same or a later date, before the first older one. Hand-added events keep their adding order. */
+  const man = evs.filter(e=> !e._gxf).sort((a,b)=> evSeq(b) - evSeq(a));
+  const gxs = evs.filter(e=> e._gxf).sort((a,b)=> String(b.date || '').localeCompare(String(a.date || '')) || evSeq(b) - evSeq(a));
+  evs = [];
+  let gj = 0;
+  man.forEach(m=>{
+    while(gj < gxs.length && String(gxs[gj].date || '') > String(m.date || '')) evs.push(gxs[gj++]);
+    evs.push(m);
+  });
+  while(gj < gxs.length) evs.push(gxs[gj++]);
 
   let lastKey = null;
   const sections = evs.map(ev=>{
@@ -30401,7 +30412,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261224-2130';
+  var BUILD = '20261224-2110';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
