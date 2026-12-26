@@ -4789,7 +4789,8 @@
   #app:has(#map-mode-switch:not(.mini)) #brand,
   #app:has(#legend:not(.mini)) #brand,
   #app:has(#unit-switch:not(.mini)) #brand,
-  #app:has(#tool-switch:not(.mini)) #brand{ opacity:0;pointer-events:none; }
+  #app:has(#tool-switch:not(.mini)) #brand,
+  #app:has(.leaflet-popup-pane .leaflet-popup) #brand{ opacity:0;pointer-events:none; }   /* MOBFIX-v1: the event popup is not covered by the logo */
   #brand{ transition:opacity .15s; }
   /* üst panel açıkken: alttaki düğmeler + yakınlaştırma gizlenir (üst üste binmesin) */
   #app:has(#date-switch:not(.mini)) #bottom-stack,
@@ -6760,6 +6761,8 @@ function flApplyPosters(map){
     });
   } catch(e){}
 }
+/* MOBFIX-v1: a video that has a cover needs nothing from the network until it is played */
+function flVideoPre(u){ return / poster="/.test(flVideoAttrs(u)) ? 'none' : 'metadata'; }
 function flVideoAttrs(u, lazy = false){
   const src = String(u || '').split('#flvposter=')[0];
   const poster = (src !== u ? flTgPoster(u) : '') || flAutoPoster(src);
@@ -12861,6 +12864,9 @@ function rebuildEventMarkers(){
     const m = buildEventMarker(ev, i);
     if(m){ markerRefs[i] = m; markerExtra[i] = buildEventExtras(ev, i); }
   });
+  /* MARKFIX-v1: the new markers go back on the map for the current front/date filter — without this, every rebuild
+     (remote data, geo records) left the map with no event markers until a filter was touched */
+  if(typeof updateMarkerVisibility === 'function') updateMarkerVisibility();
 }
 
 EVENTS.forEach((ev,i)=>{ const m = buildEventMarker(ev, i); if(m){ markerRefs[i] = m; markerExtra[i] = buildEventExtras(ev, i); } });
@@ -16699,7 +16705,7 @@ function deskThreadMediaHtml(list, start){
   return '<div class="dth-media">' + list.map((u, j)=>{
     const k = flMediaKind(u);
     return '<div class="dth-m" data-mi="' + (start + j) + '">' + (k === 'video'
-      ? '<video ' + flVideoAttrs(u) + ' muted preload="metadata" playsinline></video><span class="desk-play-badge"></span>'
+      ? '<video ' + flVideoAttrs(u) + ' muted preload="' + flVideoPre(u) + '" playsinline></video><span class="desk-play-badge"></span>'
       : '<img src="' + safeUrl(u) + '" alt="" loading="lazy">') + '</div>';
   }).join('') + '</div>';
 }
@@ -16773,7 +16779,7 @@ function renderDeskFeed(){
     const m0 = (d.media && d.media[0]) ? (d.media[0].url || d.media[0]) : '';
     const mKind = m0 ? flMediaKind(m0) : 'none';
     const mediaHtml = mKind === 'video'
-      ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" ${flVideoAttrs(m0)} muted preload="metadata" playsinline></video><span class="desk-play-badge"></span></div>`
+      ? `<div class="desk-media-wrap" data-di="${i}"><video class="desk-img desk-video" ${flVideoAttrs(m0)} muted preload="${flVideoPre(m0)}" playsinline></video><span class="desk-play-badge"></span></div>`
       : mKind === 'image' || mKind === 'youtube'
         ? `<div class="desk-media-wrap" data-di="${i}"><img class="desk-img" src="${esc(safeUrl(flMediaThumb(m0)))}" alt="" loading="lazy"></div>`
         : mKind === 'telegram'
@@ -30412,7 +30418,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261226-1835';
+  var BUILD = '20261227-0310';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
