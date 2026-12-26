@@ -12986,7 +12986,16 @@ function setActiveFront(id){
     .flatMap(e=> (e._gxf && activeFront !== 'all') ? evPoints(e).filter((p, k)=> !k || flZoneAt(p[0], p[1]) === activeFront) : evPoints(e));   /* GXFIX-v1 */
   const boxPts = fronts.filter(f=>f.id !== 'russia').flatMap(f=>f.outline);
   const allPoints = boxPts.concat(eventPts).length ? boxPts.concat(eventPts) : fronts.flatMap(f=>f.outline);
-  map.fitBounds(L.latLngBounds(allPoints), { padding:[40,40] });
+  /* MOBFIX-v2: on a phone "all fronts" opens on the front itself — strikes deep inside Russia pulled the view out to
+     the whole of Europe, with the front a few pixels wide. The markers far away are still on the map. */
+  const phone = window.matchMedia && window.matchMedia('(max-width:860px)').matches;
+  if(phone && activeFront === 'all' && boxPts.length){
+    const b = L.latLngBounds(boxPts), snap = map.options.zoomSnap;
+    map.options.zoomSnap = 0.25;                     /* Ukraine falls just short of a whole zoom step on a phone */
+    const z = map.getBoundsZoom(b, false, L.point(8, 8));
+    map.options.zoomSnap = snap;
+    map.setView(b.getCenter(), z);
+  } else map.fitBounds(L.latLngBounds(allPoints), { padding:[40,40] });
 
   const addNow = [];
   EVENTS.forEach((ev,i)=>{
@@ -16774,7 +16783,7 @@ function renderDeskFeed(){
 
   const VERIFIED_SVG = `<svg class="desk-verified" viewBox="0 0 22 22" fill="#1d9bf0" aria-label="verified"><path d="M20.396 11c-.018-.646-.215-1.275-.57-1.822-.354-.547-.853-.985-1.44-1.265.273-.635.372-1.33.287-2.016-.085-.686-.35-1.336-.77-1.886-.42-.55-.984-.973-1.63-1.224-.646-.25-1.35-.318-2.03-.195-.313-.6-.776-1.108-1.345-1.47S11.63 1.5 11 1.5s-1.26.198-1.898.622-1.032.87-1.345 1.47c-.68-.123-1.384-.055-2.03.195-.646.25-1.21.674-1.63 1.224-.42.55-.685 1.2-.77 1.886-.085.686.014 1.38.287 2.016-.587.28-1.086.718-1.44 1.265-.355.547-.552 1.176-.57 1.822-.018.646.145 1.284.47 1.85.325.564.795 1.03 1.36 1.349-.085.68.004 1.37.258 2.004.254.635.666 1.195 1.197 1.624.53.43 1.16.72 1.83.84.67.12 1.36.062 2-.17.715.735 1.598 1.1 2.55 1.1s1.835-.365 2.55-1.1c.64.232 1.33.29 2 .17.67-.12 1.3-.41 1.83-.84.53-.43.943-.99 1.197-1.624.254-.634.343-1.324.258-2.004.565-.32 1.035-.785 1.36-1.35.325-.565.488-1.203.47-1.849zM9.662 14.85l-3.429-3.428 1.293-1.293 2.136 2.136 4.6-4.598 1.292 1.293-5.892 5.89z"/></svg>`;
   el.className = 'desk-feed' + (deskDensity === 'compact' ? ' compact' : '');
-  el.innerHTML = shown.map((d,i) => { const age = deskAge(d.date);
+  const deskCardHtml = (d,i) => { const age = deskAge(d.date);
     const thv = deskThreadView(d);
     const m0 = (d.media && d.media[0]) ? (d.media[0].url || d.media[0]) : '';
     const mKind = m0 ? flMediaKind(m0) : 'none';
@@ -16814,10 +16823,19 @@ function renderDeskFeed(){
       <div class="desk-thread-body" hidden></div>` : ''}
       <a class="desk-link" href="${d.link}" target="_blank" rel="noopener">GO TO SOURCE ↗</a>
     </div>
-  `; }).join('');
+  `; };
+  /* LAZYLIST-v1: drawn in parts as the reader scrolls */
+  flLazyList(el, shown.length, k=> deskCardHtml(shown[k], k), R=> deskBindCards(R, shown),
+    { first:12, step:12, after:nodes=> nodes.forEach(n=> flMountAllTelegram(n)) });
 
+  document.getElementById('desk-empty').classList.toggle('on', shown.length === 0);
+  document.getElementById('desk-count').textContent = shown.length;
+  document.getElementById('desk-srccount').textContent =
+    new Set(DESK_FEED.map(d=>d.handle)).size;
+}
+
+function deskBindCards(el, shown){
   /* fotoğraf veya videoya tıklayınca tam ekran lightbox'ta açılsın */
-  flMountAllTelegram(el);
   el.querySelectorAll('.desk-media-wrap[data-di]').forEach(wrap=>{
     wrap.addEventListener('click', ()=>{
       if(typeof lbOpen !== 'function') return;
@@ -16845,11 +16863,6 @@ function renderDeskFeed(){
       if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); e.stopPropagation(); deskThreadToggle(card, rec); }
     });
   });
-
-  document.getElementById('desk-empty').classList.toggle('on', shown.length === 0);
-  document.getElementById('desk-count').textContent = shown.length;
-  document.getElementById('desk-srccount').textContent =
-    new Set(DESK_FEED.map(d=>d.handle)).size;
 
   el.querySelectorAll('.desk-tag').forEach(t=>{
     t.addEventListener('click', ()=>{ deskTag = t.dataset.tag; renderDeskFilters(); renderDeskFeed(); updateDeskFilterSummary(); });
@@ -22663,6 +22676,65 @@ function renderAmbMap(rows){
   });
 }
 
+/* LAZYLIST-v1: long lists (Ambargo, Desk) are drawn in parts — the first part at once, the next ones as the reader
+   scrolls near the end — instead of thousands of elements at once (switching tabs froze phones for seconds).
+   In admin/design mode everything is drawn, so design edits find every element.
+   htmlOf(k): the HTML of item k · bind(root): wires a detached part · opts.after(nodes): runs once they are on the page */
+function flLazyList(el, total, htmlOf, bind, opts){
+  opts = opts || {};
+  const first = opts.first || 30, step = opts.step || 30;
+  if(el._flLazy){ el._flLazy.disconnect(); el._flLazy = null; }
+  el.innerHTML = '';
+  let done = 0, io = null, onScroll = null;
+  const sentinel = document.createElement('div');
+  sentinel.className = 'fl-lazy-more'; sentinel.setAttribute('aria-hidden', 'true');
+  const add = n=>{
+    const end = Math.min(total, done + n);
+    if(end <= done) return;
+    const tmp = document.createElement('div');
+    let h = '';
+    for(let k = done; k < end; k++) h += htmlOf(k);
+    tmp.innerHTML = h;
+    if(bind) bind(tmp);
+    const nodes = Array.prototype.slice.call(tmp.childNodes);
+    const frag = document.createDocumentFragment();
+    nodes.forEach(nd=> frag.appendChild(nd));
+    el.insertBefore(frag, sentinel.parentNode === el ? sentinel : null);
+    done = end;
+    if(opts.after) opts.after(nodes.filter(nd=> nd.nodeType === 1));
+    if(done >= total){
+      sentinel.remove();
+      if(io){ io.disconnect(); io = null; }
+      if(onScroll){ document.removeEventListener('scroll', onScroll, true); onScroll = null; }
+    }
+  };
+  if(document.body.classList.contains('admin-on') || total <= first + step || !('IntersectionObserver' in window)){
+    add(total);
+    return;
+  }
+  el.appendChild(sentinel);
+  add(first);
+  io = new IntersectionObserver(es=>{
+    if(!io || !es.some(e=> e.isIntersecting)) return;
+    add(step);
+    /* still near the end (tall screen, fast scroll): ask again on the next frame */
+    requestAnimationFrame(()=>{ if(io && sentinel.isConnected){ io.unobserve(sentinel); io.observe(sentinel); } });
+  }, { rootMargin:'0px 0px 1500px 0px' });
+  io.observe(sentinel);
+  /* a fast fling can jump past the end in one go — any scroll that leaves it above or near the screen draws more */
+  let tick = false;
+  onScroll = ()=>{
+    if(tick) return; tick = true;
+    requestAnimationFrame(()=>{
+      tick = false;
+      if(!sentinel.isConnected || sentinel.offsetParent === null) return;
+      if(sentinel.getBoundingClientRect().top < innerHeight + 1500) add(step);
+    });
+  };
+  document.addEventListener('scroll', onScroll, { capture:true, passive:true });
+  el._flLazy = { disconnect(){ if(io){ io.disconnect(); io = null; } if(onScroll){ document.removeEventListener('scroll', onScroll, true); onScroll = null; } } };
+}
+
 function highlightAmbCard(d){
   const i = AMBARGO_DATA.indexOf(d);
   document.querySelectorAll('.amb-row').forEach(el=>{
@@ -22725,10 +22797,13 @@ function renderAmbList(rows){
   const el = document.getElementById('amb-brief');
   const sorted = rows.slice().sort((a,b)=> b.date.localeCompare(a.date));
 
-  el.innerHTML = sorted.map(ambRowHtml).join('') || '<div class="amb-empty">No records with these filters.</div>';
-
-  if(typeof flMountAllTelegram === 'function') flMountAllTelegram(el);
-  el.querySelectorAll('.amb-row').forEach(row=>{
+  if(!sorted.length){ if(el._flLazy){ el._flLazy.disconnect(); el._flLazy = null; } el.innerHTML = '<div class="amb-empty">No records with these filters.</div>'; return; }
+  flLazyList(el, sorted.length, k=> ambRowHtml(sorted[k]), ambBindRows,
+    { first:25, step:25, after:nodes=>{ if(typeof flMountAllTelegram === 'function') nodes.forEach(n=> flMountAllTelegram(n)); } });
+}
+function ambBindRows(R){
+  const el = document.getElementById('amb-brief');
+  R.querySelectorAll('.amb-row').forEach(row=>{
     row.addEventListener('click', ()=>{
       const d = AMBARGO_DATA[+row.dataset.idx];
       /* medyası olan satır açılıp kapanır — büyük önizleme aynı satırda kalır */
@@ -30418,7 +30493,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261227-0310';
+  var BUILD = '20261227-0400';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
