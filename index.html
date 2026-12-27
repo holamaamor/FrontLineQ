@@ -9762,7 +9762,7 @@ function flApplyRemote(data){
   const run = fn=>{ try { if(typeof window[fn] === 'function') window[fn](); }
                     catch(err){ console.warn('[FL] ' + fn, err); } };
   if(did.events){ ['fitFrontsToEvents','rebuildEventMarkers','renderFeed','calRender'].forEach(run); }
-  if(did.ambargo){ run('renderAmbargo'); }   /* renderAmbList needs its rows; renderAmbargo filters and redraws the whole section */
+  if(did.ambargo){ run('ambRebuildMonths'); run('renderAmbFilters'); run('renderAmbUnits'); run('renderAmbargo'); }   /* AMBMONTHS-v2: months that exist only in data.json join the range slider */   /* renderAmbList needs its rows; renderAmbargo filters and redraws the whole section */
   if(did.desk){ ['renderDeskFilters','renderDeskFeed'].forEach(run); }
   if(did.losses){ ['renderLossesGrid','applyLossesBanner'].forEach(run); }
   if(did.events || did.ambargo || did.desk || did.losses) run('flReapplyDesign');   /* DESIGN-v3 */
@@ -22530,7 +22530,7 @@ function ambRebuildMonths(){
   const set = new Set(AMBARGO_DATA.map(d=> d.date.slice(0,7)));
   let arr = Array.from(set).sort();
   if(!arr.length) arr = [ new Date().toISOString().slice(0,7) ];
-  const oldLo = AMB_MONTHS[ambFrom], oldHi = AMB_MONTHS[ambTo];
+  const oldLo = AMB_MONTHS[ambFrom], oldHi = AMB_MONTHS[ambTo], oldLen = AMB_MONTHS.length;
   AMB_MONTHS.length = 0; AMB_MONTHS.push(...arr);
 
   const from = document.getElementById('amb-from');
@@ -22538,7 +22538,8 @@ function ambRebuildMonths(){
   if(from && to){
     from.max = to.max = AMB_MONTHS.length - 1;
     /* kullanıcı tüm aralığı görüyorduysa yeni ayı da kapsa */
-    const wasFull = (oldLo === arr[0] || ambFrom === 0) && (ambTo >= AMB_MONTHS.length - 2);
+    /* AMBMONTHS-v2: compared with the OLD list — new months arriving all at once (Nov + Dec) stayed outside the range */
+    const wasFull = (oldLo === arr[0] || ambFrom === 0) && (ambTo >= oldLen - 1);
     ambFrom = wasFull ? 0 : Math.max(0, AMB_MONTHS.indexOf(oldLo));
     ambTo   = wasFull ? AMB_MONTHS.length - 1 : Math.min(AMB_MONTHS.length-1,
                 Math.max(ambFrom, AMB_MONTHS.indexOf(oldHi) >= 0 ? AMB_MONTHS.indexOf(oldHi) : AMB_MONTHS.length-1));
@@ -30527,7 +30528,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261227-0615';
+  var BUILD = '20261227-2300';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
