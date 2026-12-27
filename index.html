@@ -6774,6 +6774,29 @@ function flVideoAttrs(u, lazy = false){
   const prefix = lazy ? 'data-' : '';
   return prefix + 'src="' + esc(safeUrl(src)) + '"' + (poster ? ' ' + prefix + 'poster="' + esc(poster) + '"' : '');
 }
+/* TWPROXY-v1 — pictures and videos kept on X's servers (pbs.twimg.com: the geolocation maps; video.twimg.com) get a
+   second try through Frontlines' own Cloudflare Worker when they fail to load (an X outage, or a network that slows
+   X down) — before the "?" mark or the video failure box is shown. Registered before every other error handler. */
+const FL_TW_PROXY = 'https://frontlines-media.hayuriag.workers.dev/p?u=';
+const FL_TW_RE = /^https:\/\/(?:pbs|video)\.twimg\.com\//i;
+function flTwProxy(u){ return FL_TW_PROXY + encodeURIComponent(String(u || '').split('#')[0]); }
+document.addEventListener('error', function(e){
+  const el = e.target;
+  if(!el || (el.tagName !== 'IMG' && el.tagName !== 'VIDEO' && el.tagName !== 'SOURCE')) return;
+  if(el.tagName === 'VIDEO' && el.error && el.error.code === 1) return;      /* stopped by the page or the viewer */
+  const src = el.currentSrc || el.getAttribute('src') || '';
+  if(!FL_TW_RE.test(src) || el.dataset.flTw) return;
+  el.dataset.flTw = '1';
+  el.dataset.flTwOrig = src;
+  e.stopImmediatePropagation();                                             /* the "?" waits for the second try */
+  if(el.tagName === 'IMG'){ el.removeAttribute('srcset'); el.src = flTwProxy(src); return; }
+  const v = el.tagName === 'SOURCE' ? el.parentElement : el;
+  if(el.tagName === 'SOURCE') el.src = flTwProxy(src); else v.src = flTwProxy(src);
+  if(!v) return;
+  const play = !v.paused || v.autoplay;
+  try { v.load(); if(play){ const p = v.play(); if(p && p.catch) p.catch(()=>{}); } } catch(err){}
+}, true);
+
 function flTgTileInner(m){
   const p = flTgPreview(m);
   return p ? `<b class="tgp" style="background-image:url('${esc(flCssUrl(p))}')"></b><i>▶</i>` : '<i>TG</i>';
@@ -9782,7 +9805,7 @@ function flApplyRemote(data){
     const v = e.target;
     if(!v || v.tagName !== 'VIDEO') return;
     if(v.error && v.error.code === 1) return;                       /* iptal edildi (kullanıcı/sayfa) */
-    const src = v.currentSrc || v.getAttribute('src') || v.getAttribute('data-src') || '';
+    const src = v.dataset.flTwOrig || v.currentSrc || v.getAttribute('src') || v.getAttribute('data-src') || '';   /* TWPROXY-v1: the X address, not the proxy */
     if(!/^https?:\/\//i.test(src)) return;
     if(v.dataset.flfb) return; v.dataset.flfb = '1';
     const frame = v.closest('#lb-frame');
@@ -30528,7 +30551,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261227-2300';
+  var BUILD = '20261227-2330';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
