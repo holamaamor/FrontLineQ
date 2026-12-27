@@ -27484,17 +27484,28 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     }
     FTg.drafts().forEach(d=>{
       if(d.auto === 'busy') FTg.patchDraft(d.id, d.used ? { auto:'failed' } : { auto:'retry' });
-      if(d.auto !== 'done' || d.aiCls !== 'busy') return;
-      const m = edAutoEventOf(d.id, 'events');
-      if(!m || !FTrans.hasKey()){ FTg.patchDraft(d.id, { ai:'AI stopped when the page was closed — the event keeps what the import gave it.', aiCls:'warn' }); return; }
-      const rec = m.rec;
-      const vals = { type:rec.type || '', title:rec.title || '', unit:rec.unit === '—' ? '' : (rec.unit || ''), front:rec.front || '',
-                     sector:rec.sector === '—' ? '' : (rec.sector || ''), operation:rec.operation || '', coord:rec.geo ? rec.geo[0] + ', ' + rec.geo[1] : '' };
-      const job = { d, res:{ text:d.text || '' }, tab:'events', sel:null, auto:true, pending:!!m.ready, media:(rec.media || []).slice(), notes:[], how:'',
-                    snap:Object.assign({}, vals), rec, savedVals:Object.assign({}, vals), savedRec:edAiRecVals(rec), typeTouched:false };
-      edTgAiNote(d.id, 'AI · starting again (the page was reloaded)…', 'busy');
-      edAiRun(job);
+      if(d.auto !== 'done') return;
+      /* AIRETRY-v1: drafts the AI failed on because of the old schema bug (Gemini refused an empty enum value) get one new try */
+      const schemaBug = d.aiCls === 'bad' && /cannot be empty/i.test(String(d.ai || '')) && !d.aiRetried;
+      if(d.aiCls !== 'busy' && !schemaBug) return;
+      if(!edAiRestart(d, schemaBug ? 'AI · trying again (an earlier error is fixed)…' : 'AI · starting again (the page was reloaded)…'))
+        if(!schemaBug) FTg.patchDraft(d.id, { ai:'AI stopped when the page was closed — the event keeps what the import gave it.', aiCls:'warn' });
+      if(schemaBug) FTg.patchDraft(d.id, { aiRetried:1 });
     });
+  }
+  /* AIRETRY-v1: the AI runs again on an AUTO event (page reloaded, a fixed error, or ↻ RETRY AI on its READY card) */
+  function edAiRestart(d, note){
+    const m = edAutoEventOf(d.id, 'events');
+    if(!m || !FTrans.hasKey()) return false;
+    const rec = m.rec;
+    if(edAiBusyFor(rec)) return true;
+    const vals = { type:rec.type || '', title:rec.title || '', unit:rec.unit === '—' ? '' : (rec.unit || ''), front:rec.front || '',
+                   sector:rec.sector === '—' ? '' : (rec.sector || ''), operation:rec.operation || '', coord:rec.geo ? rec.geo[0] + ', ' + rec.geo[1] : '' };
+    const job = { d, res:{ text:d.text || '' }, tab:'events', sel:null, auto:true, pending:!!m.ready, media:(rec.media || []).slice(), notes:[], how:'',
+                  snap:Object.assign({}, vals), rec, savedVals:Object.assign({}, vals), savedRec:edAiRecVals(rec), typeTouched:false };
+    edTgAiNote(d.id, note || 'AI · starting again…', 'busy');
+    edAiRun(job);
+    return true;
   }
 
   /* ---- media copy queue: GitHub keeps one waiting run of tg-video.yml (a newer request cancels it), so the editor
@@ -27564,7 +27575,7 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
         <span>${meta}</span>
         ${ai}
         <div class="ed-tg-acts">
-          <button class="go" data-rpub="1">${busy ? 'PUBLISH AS IT IS' : 'PUBLISH'}</button><button data-redit="1">EDIT</button><button data-rmv="ambargo">→ AMBARGO</button><button data-rmv="desk">→ DESK</button><button class="del" data-rdel="1">DISCARD</button>
+          <button class="go" data-rpub="1">${busy ? 'PUBLISH AS IT IS' : 'PUBLISH'}</button>${(!busy && d && (d.aiCls === 'bad' || d.aiCls === 'warn')) ? '<button data-rretry="1">↻ RETRY AI</button>' : ''}<button data-redit="1">EDIT</button><button data-rmv="ambargo">→ AMBARGO</button><button data-rmv="desk">→ DESK</button><button class="del" data-rdel="1">DISCARD</button>
         </div>
       </div>
     </div>`;
@@ -27594,6 +27605,12 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
     const recOf = el=> edReady[+el.closest('[data-rdy]').dataset.rdy];
     box.querySelectorAll('[data-rpub]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edReadyPublish([r]); }));
     box.querySelectorAll('[data-redit]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edReadyEdit(r); }));
+    box.querySelectorAll('[data-rretry]').forEach(b=> b.addEventListener('click', ()=>{
+      const r = recOf(b); const d = r && r._tg ? FTg.drafts().find(x=> x.id === r._tg) : null;
+      if(!d) return;
+      if(!FTrans.hasKey()){ toast('Add your Gemini key first (translation settings in QUICK ADD FROM LINK).', 7000); return; }
+      edAiRestart(d, 'AI · trying again…'); edReadyRender();
+    }));
     box.querySelectorAll('[data-rmv]').forEach(b=> b.addEventListener('click', ()=>{ const r = recOf(b); if(r) edAutoMove(r, b.dataset.rmv); }));
     box.querySelectorAll('[data-rdel]').forEach(b=> b.addEventListener('click', ()=>{
       const r = recOf(b); if(!r) return;
@@ -30493,7 +30510,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261227-0400';
+  var BUILD = '20261227-0515';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
