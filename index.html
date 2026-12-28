@@ -10167,6 +10167,30 @@ const FPub = (()=>{
     }
     return { ok:false, error: explain(last) };
   }
+  /* GEODISMISS-v1: a small JSON file of the data repository read fresh through the API (not the raw copy, which can
+     be minutes old), changed by change(current) and written back with the same sha; null from change = nothing to write */
+  async function editJson(path, change, msg){
+    const c = load();
+    if(!c.token) return { ok:false, error:'no GitHub token' };
+    for(let attempt = 0; attempt < 3; attempt++){
+      const r = await fetch(fileUrl(c, path) + '?ref=' + encodeURIComponent(c.branch), { cache:'no-store',
+        headers:{ 'Authorization':'Bearer ' + c.token, 'Accept':'application/vnd.github+json', 'X-GitHub-Api-Version':'2022-11-28' } });
+      let cur = {}, sha = null;
+      if(r.ok){
+        const j = await r.json();
+        sha = j.sha;
+        try { cur = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(j.content || '').replace(/\s/g, '')), ch=> ch.charCodeAt(0)))) || {}; } catch(e){ cur = {}; }
+      } else if(r.status !== 404) return { ok:false, error: explain({ status:r.status, json:null }) };
+      const next = change(cur);
+      if(!next) return { ok:true, same:true };
+      const body = { message: msg, content: toB64(JSON.stringify(next, null, 1) + '\n'), branch: c.branch };
+      if(sha) body.sha = sha;
+      const p = await api('PUT', fileUrl(c, path), c.token, body);
+      if(p.ok) return { ok:true };
+      if(p.status !== 409 && p.status !== 422) return { ok:false, error: explain(p) };
+    }
+    return { ok:false, error:'GitHub kept saying the file changed meanwhile' };
+  }
   /* GitHub'daki design.json'un yayın zamanı (başka cihaz yayınlamış mı?) — raw ortam türü 100 MB'a kadar çalışır */
   async function remoteDesign(c){
     const r = await fetch(fileUrl(c, DESIGN_PATH) + '?ref=' + encodeURIComponent(c.branch), { headers:{ 'Authorization':'Bearer ' + c.token, 'Accept':'application/vnd.github.raw+json', 'X-GitHub-Api-Version':'2022-11-28' } });
@@ -10291,7 +10315,7 @@ const FPub = (()=>{
     const open = r.json.workflow_runs.filter(w=> w.status !== 'completed');
     return { running: open.filter(w=> w.status === 'in_progress').length, waiting: open.filter(w=> w.status !== 'in_progress').length };
   }
-  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, rawUrl, releaseUrl, dispatch, lastRun, activeRuns, _t:{ toB64, payload } };
+  return { load, set, hasToken, dirty, designDirty, publish, test, userHash, endpoint, putMedia, editJson, rawUrl, releaseUrl, dispatch, lastRun, activeRuns, _t:{ toB64, payload } };
 })();
 
 /* PUBLISH paneli (editörden açılır) */
@@ -27716,6 +27740,9 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
      ADD GEO puts the coordinates and the geolocation post into an event that has no location;
      → NEW EVENT opens the form with them (and the footage's own post read by QUICK ADD).
      What was added or dismissed is remembered per browser (flGeoState).
+     GEODISMISS-v1: DISMISS (and BACK TO NEW) is also written to geo/gc_dismissed.json in the data repository, so a
+     dismissed entry stays hidden on every device and the geolocation scan never brings it back (gc_fetch.py skips
+     those GeoConfirmed ids). Without a token, or offline, it waits in this browser (flGeoGoneQ) and goes later.
      =================================================================== */
   let edGeoData = null, edGeoLoad = null, edGeoRefs = [], edGeoShow = 40, edGeoQ = '';
   /* GEOPREP-v1: drafts prepared for the entries not in Frontlines (geo/prep.json): id → { c, t, y, m, v, ids } */
@@ -27723,8 +27750,55 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
   const ED_GEO_TONES = ['ok', 'blue', 'new'];
   function edGeoTones(){ const v = flkGet('flGeoTones'); return new Set(v == null ? ED_GEO_TONES : String(v).split(',').filter(t=> ED_GEO_TONES.includes(t))); }
   const edGeoTone = m=> m.how === 'link' ? (m.r.geos.length ? 'ok' : 'blue') : 'new';
-  const edGeoState = ()=>{ try { return JSON.parse(flkGet('flGeoState') || '{}') || {}; } catch(e){ return {}; } };
-  function edGeoMark(id, v){ const st = edGeoState(); if(v) st[id] = v; else delete st[id]; flkSet('flGeoState', JSON.stringify(st)); }
+  const edGeoStateLocal = ()=>{ try { return JSON.parse(flkGet('flGeoState') || '{}') || {}; } catch(e){ return {}; } };
+  /* GEODISMISS-v1: the dismissed list of the data repository, with this browser's changes not sent yet on top */
+  let edGeoGone = null;
+  const edGeoKey = it=> it && /^[0-9a-f-]{36}$/.test(String(it.gc || '')) ? ['ids', String(it.gc)] : ['other', String((it && it.id) || '')];
+  const edGeoIsGone = it=>{ if(!edGeoGone || !it) return false; const [k, v] = edGeoKey(it); return edGeoGone[k].has(v); };
+  const edGeoState = ()=>{
+    const st = edGeoStateLocal();
+    if(edGeoGone && edGeoData) (edGeoData.items || []).forEach(it=>{ if(!st[it.id] && edGeoIsGone(it)) st[it.id] = 'dismissed'; });
+    return st;
+  };
+  function edGeoMark(id, v){
+    const st = edGeoStateLocal(), was = st[id];
+    if(v) st[id] = v; else delete st[id];
+    flkSet('flGeoState', JSON.stringify(st));
+    const it = ((edGeoData && edGeoData.items) || []).find(x=> x.id === id);
+    if(it && (v === 'dismissed' || (!v && (was === 'dismissed' || edGeoIsGone(it))))) edGeoQueue(it, v === 'dismissed');
+  }
+  const edGeoQ0 = ()=>{ try { return JSON.parse(flkGet('flGeoGoneQ') || '{}') || {}; } catch(e){ return {}; } };
+  function edGeoApplyQ(){
+    if(!edGeoGone) return;
+    const q = edGeoQ0();
+    Object.keys(q).forEach(k=>{ const i = k.indexOf(':'), set = edGeoGone[k.slice(0, i)]; if(set) q[k] ? set.add(k.slice(i + 1)) : set.delete(k.slice(i + 1)); });
+  }
+  function edGeoQueue(it, on){
+    const [k, v] = edGeoKey(it);
+    if(!v) return;
+    const q = edGeoQ0(); q[k + ':' + v] = on ? 1 : 0; flkSet('flGeoGoneQ', JSON.stringify(q));
+    if(edGeoGone) edGeoGone[k][on ? 'add' : 'delete'](v);
+    edGeoFlushSoon(4000);
+  }
+  let edGeoFlushT = null, edGeoFlushing = false;
+  function edGeoFlushSoon(ms){ clearTimeout(edGeoFlushT); edGeoFlushT = setTimeout(edGeoFlush, ms); }
+  async function edGeoFlush(){
+    const q = edGeoQ0(), keys = Object.keys(q);
+    if(!keys.length || edGeoFlushing || typeof FPub === 'undefined' || !FPub.hasToken() || navigator.onLine === false) return;
+    edGeoFlushing = true;
+    try {
+      const on = keys.filter(k=> q[k]).length, off = keys.length - on;
+      const r = await FPub.editJson('geo/gc_dismissed.json', cur=>{
+        const sets = { ids:new Set(Array.isArray(cur.ids) ? cur.ids : []), other:new Set(Array.isArray(cur.other) ? cur.other : []) };
+        let ch = false;
+        keys.forEach(k=>{ const i = k.indexOf(':'), set = sets[k.slice(0, i)], v = k.slice(i + 1);
+          if(set && (q[k] ? !set.has(v) : set.has(v))){ q[k] ? set.add(v) : set.delete(v); ch = true; } });
+        if(!ch) return null;
+        return Object.assign({}, cur, { ids: Array.from(sets.ids).sort(), other: Array.from(sets.other).sort() });
+      }, 'Geo Box: ' + (on ? on + ' dismissed' : '') + (on && off ? ', ' : '') + (off ? off + ' back to new' : '') + ' (editor)');
+      if(r.ok){ const now = edGeoQ0(); keys.forEach(k=>{ if(now[k] === q[k]) delete now[k]; }); flkSet('flGeoGoneQ', JSON.stringify(now)); }
+    } catch(e){} finally { edGeoFlushing = false; }
+  }
   function edGeoFetch(force){
     if(edGeoLoad && !force) return edGeoLoad;
     const prepLoad = flFetchJson('geo/prep.json').then(p=>{
@@ -27732,8 +27806,22 @@ document.querySelectorAll('.top-tab').forEach(tab=>{
       ((p && p.groups) || []).forEach(g=>{ if(g && Array.isArray(g.ids)) g.ids.forEach(id=> mp.set(id, g)); });
       edGeoPrep = mp;
     }).catch(()=>{ edGeoPrep = new Map(); });
+    const goneLoad = flFetchJson('geo/gc_dismissed.json').then(g=>{
+      edGeoGone = { ids:new Set((g && g.ids) || []), other:new Set((g && g.other) || []) };
+    }).catch(()=>{ if(!edGeoGone) edGeoGone = { ids:new Set(), other:new Set() }; });
     edGeoLoad = flFetchJson('geo/found.json')
       .then(d=>{ edGeoData = d && Array.isArray(d.items) ? d : { items:[] }; })
+      .then(()=> goneLoad)
+      .then(()=>{
+        /* GEODISMISS-v1: what this browser dismissed before the list was shared goes to it once */
+        if(flkGet('flGeoGoneMig') !== '1' && edGeoData && !edGeoData.error){
+          const st = edGeoStateLocal(), q = edGeoQ0();
+          (edGeoData.items || []).forEach(it=>{ if(st[it.id] === 'dismissed' && !edGeoIsGone(it)){ const [k, v] = edGeoKey(it); if(v) q[k + ':' + v] = 1; } });
+          flkSet('flGeoGoneQ', JSON.stringify(q)); flkSet('flGeoGoneMig', '1');
+        }
+        edGeoApplyQ();
+        if(Object.keys(edGeoQ0()).length) edGeoFlushSoon(1500);
+      })
       .then(()=> prepLoad)
       .catch(()=>{ edGeoData = { items:[], error:true }; })
       .then(()=>{ edGeoRender(); return edGeoData; });
@@ -30551,7 +30639,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261227-2330';
+  var BUILD = '20261228-2330';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
