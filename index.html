@@ -605,6 +605,14 @@
   }
   #amb-map{ position:relative; }
   .amb-diamond{ background:none;border:none; }
+  /* AMBCLUSTER-v1: grouped strikes — a larger reticle diamond, its outline split into the target types' colours */
+  .amb-grp-switch{ top:38px; }
+  .amb-cluster{ background:none;border:none; }
+  .amb-cluster > div{ position:relative;width:100%;height:100%;transition:transform .15s; }
+  .amb-cluster:hover > div{ transform:scale(1.08); }
+  .amb-cluster svg{ position:absolute;inset:0;width:100%;height:100%;overflow:visible; }
+  .amb-cluster text{ font-family:'IBM Plex Mono',monospace;font-weight:700;letter-spacing:-.4px;fill:#fff;
+    stroke:#000;stroke-width:2.2px;stroke-linejoin:round;paint-order:stroke; }
 
   .amb-brief{
     margin:20px 24px 0;border-top:1px solid #1e262c;
@@ -5527,6 +5535,10 @@
       <div class="amb-base-switch" id="amb-base-switch">
         <div class="abs-btn" data-base="dark">DARK</div>
         <div class="abs-btn active" data-base="sat">SATELLITE</div>
+      </div>
+      <div class="amb-base-switch amb-grp-switch" id="amb-grp-switch">
+        <div class="abs-btn" data-grp="1" title="Nearby strikes become one numbered diamond; its outline shows the target types inside. Zoom in or click it to open the group">GROUPED</div>
+        <div class="abs-btn" data-grp="0" title="Every strike is drawn as its own marker">ALL POINTS</div>
       </div>
       <div id="amb-map"></div>
     </div>
@@ -22646,7 +22658,74 @@ function initAmbMap(){
   document.querySelectorAll('#amb-base-switch .abs-btn').forEach(b=>{
     b.addEventListener('click', ()=> setAmbBase(b.dataset.base));
   });
+  ambClusterInit();
   renderAmbargo();
+}
+
+/* AMBCLUSTER-v1: like the front-line map's grouping, in the Ambargo look. Nearby strikes become one reticle diamond
+   with the count; its outline is split into the colours of the target types inside, the largest share first,
+   clockwise from the top. A spot struck again and again (a refinery) opens as a ring at full zoom.
+   GROUPED / ALL POINTS under the basemap switch; the choice is kept in this browser (flAmbCluster). */
+let ambClusterOn = (()=>{ try { return localStorage.getItem('flAmbCluster') !== '0'; } catch(e){ return true; } })();
+let ambCluster = null;
+const ambGrouped = ()=> !!(ambClusterOn && ambCluster);
+function ambClusterIcon(c){
+  const kids = c.getAllChildMarkers(), n = kids.length, cnt = {};
+  kids.forEach(m=>{ const t = (m._ambRec && AMB_TYPES[m._ambRec.type]) ? m._ambRec.type : 'other'; cnt[t] = (cnt[t] || 0) + 1; });
+  let mix = Object.entries(cnt).sort((a, b)=> b[1] - a[1] || a[0].localeCompare(b[0]));
+  /* types too small to read as a stretch of their own go together into one grey stretch at the end */
+  const small = mix.filter(([, k])=> k / n < 0.04);
+  if(small.length > 1){ mix = mix.filter(([, k])=> k / n >= 0.04); mix.push(['__rest', small.reduce((a, [, k])=> a + k, 0)]); }
+  const col = t=> t === '__rest' ? '#5b666e' : (AMB_TYPES[t] || AMB_TYPES.other).color;
+  const cls = n < 10 ? 's' : n < 50 ? 'm' : n < 200 ? 'l' : 'xl', sz = { s:34, m:42, l:50, xl:58 }[cls];
+  const fs = ({ s:12, m:13, l:14, xl:15 }[cls]) * 40 / sz;   /* the count's size in pixels, in the drawing's units */
+  const D = 'M20 3 L37 20 L20 37 L3 20 Z', P = 96.17, gap = mix.length > 1 ? 1.6 : 0;
+  let off = 0;
+  const segs = mix.map(([t, k])=>{
+    const len = P * k / n, dash = Math.max(len - gap, 0.8);
+    const el = `<path d="${D}" stroke="${col(t)}" stroke-dasharray="${dash.toFixed(2)} ${P}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+    off += len; return el;
+  }).join('');
+  const tip = n + ' strikes — ' + Object.entries(cnt).sort((a, b)=> b[1] - a[1]).map(([t, k])=> (AMB_TYPES[t] || AMB_TYPES.other).label + ' ' + k).join(' · ');
+  const svg = `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
+      <path d="${D}" fill="rgba(7,9,11,0.9)"/>
+      <g fill="none" stroke-width="2.4" stroke-linejoin="miter">${segs}</g>
+      <path d="M20 3 v4.5 M37 20 h-4.5 M20 37 v-4.5 M3 20 h4.5" stroke="#dfe6ea" stroke-width="1.3" opacity=".85"/>
+      <text x="20" y="20.5" text-anchor="middle" dominant-baseline="central" font-size="${fs.toFixed(2)}" style="stroke-width:${(2.2 * 40 / sz).toFixed(2)}px">${n}</text>
+    </svg>`;
+  return L.divIcon({ className:'amb-cluster ' + cls, iconSize:[sz, sz], iconAnchor:[sz / 2, sz / 2],
+    html:`<div title="${esc(tip)}" style="filter:drop-shadow(0 0 6px ${col(mix[0][0])}66);">${svg}</div>` });
+}
+function ambClusterInit(){
+  if(typeof L.markerClusterGroup === 'function'){
+    ambCluster = L.markerClusterGroup({
+      chunkedLoading:true, removeOutsideVisibleBounds:true, showCoverageOnHover:false,
+      zoomToBoundsOnClick:true, spiderfyOnMaxZoom:true,
+      maxClusterRadius: z=> z <= 4 ? 58 : z <= 6 ? 48 : 38,
+      spiderLegPolylineOptions:{ weight:1, color:'#dfe6ea', opacity:0.45, dashArray:'2 3' },
+      iconCreateFunction: ambClusterIcon,
+    });
+    ambMap.addLayer(ambCluster);
+  }
+  const sw = document.getElementById('amb-grp-switch');
+  if(!ambCluster){ if(sw) sw.style.display = 'none'; return; }
+  const paint = ()=> document.querySelectorAll('#amb-grp-switch .abs-btn').forEach(b=> b.classList.toggle('active', (b.dataset.grp === '1') === ambGrouped()));
+  document.querySelectorAll('#amb-grp-switch .abs-btn').forEach(b=> b.addEventListener('click', ()=>{
+    const on = b.dataset.grp === '1';
+    if(on === ambClusterOn) return;
+    ambMarkersOff(); ambClusterOn = on;
+    try { localStorage.setItem('flAmbCluster', on ? '1' : '0'); } catch(e){}
+    ambMarkersOn(ambMarkers); paint();
+  }));
+  paint();
+}
+function ambMarkersOn(list){ if(!list.length) return; if(ambGrouped()) ambCluster.addLayers(list); else list.forEach(m=> m.addTo(ambMap)); }
+function ambMarkersOff(){ if(ambCluster) ambCluster.clearLayers(); ambMarkers.forEach(m=>{ if(ambMap.hasLayer(m)) ambMap.removeLayer(m); }); }
+/* open one record's popup — out of its group first if it is inside one */
+function ambOpenMarker(mk){
+  if(!mk) return;
+  if(ambCluster && ambCluster.hasLayer(mk)) ambCluster.zoomToShowLayer(mk, ()=> mk.openPopup());
+  else mk.openPopup();
 }
 
 /* Diamond target reticle marker — notched rhombus outline, hollow centre.
@@ -22711,11 +22790,11 @@ function ambPopupHtml(d){
 }
 
 function renderAmbMap(rows){
-  ambMarkers.forEach(m=> ambMap.removeLayer(m));
+  ambMarkersOff();   /* AMBCLUSTER-v1 */
   ambMarkers = [];
   rows.forEach((d)=>{
-    const t = AMB_TYPES[d.type];
-    const mk = L.marker(d.coords, { icon: ambDiamondIcon(t.color, false) }).addTo(ambMap);
+    const t = AMB_TYPES[d.type] || AMB_TYPES.other;
+    const mk = L.marker(d.coords, { icon: ambDiamondIcon(t.color, false) });
     mk._ambRec = d;
     mk.bindPopup(ambPopupHtml(d));
     mk.on('click', ()=> highlightAmbCard(d));
@@ -22727,6 +22806,7 @@ function renderAmbMap(rows){
     });
     ambMarkers.push(mk);
   });
+  ambMarkersOn(ambMarkers);
 }
 
 /* LAZYLIST-v1: long lists (Ambargo, Desk) are drawn in parts — the first part at once, the next ones as the reader
@@ -22887,7 +22967,7 @@ function ambBindRows(R){
       ambMap.flyTo(d.coords, 7, {duration:0.6});
       /* işareti kaydın kendisinden bul — koordinat karşılaştırması yanıltıcı olabilir */
       const mk = ambMarkers.find(m=> m._ambRec === d);
-      if(mk) setTimeout(()=> mk.openPopup(), 650);
+      if(mk) setTimeout(()=> ambOpenMarker(mk), 650);   /* AMBCLUSTER-v1 */
       highlightAmbCard(d);
       row.classList.toggle('open');
     });
@@ -30639,7 +30719,7 @@ function fsClose(){
 <script>
 /* PWA-v2: servis işçisi — yalnızca http(s) üzerinde (file:// ve DOWNLOAD SITE kopyasında devre dışı) */
 (function(){
-  var BUILD = '20261228-2330';
+  var BUILD = '20261229-0030';
   var live = ('serviceWorker' in navigator) && /^https?:$/.test(location.protocol);
   var reg = null, lastKick = 0;
   function ctl(){ return live ? navigator.serviceWorker.controller : null; }
